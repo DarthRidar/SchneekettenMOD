@@ -9,7 +9,11 @@
  *   3. PS5-Benachrichtigung
  * Wird das Spiel beendet, geht das Netzwerk wieder an.
  *
- * Oberfläche:  http://<PS5-IP>:9478/   (auf der Konsole: http://127.0.0.1:9478/)
+ * Oberfläche:  http://<PS5-IP>:9478/
+ * Auf der Konsole: Kachel "Schneeketten MOD" im Medien-Tab (Title-ID SKMD00001).
+ * Die Kachel ist eine Web-Verknüpfung (param.json mit deeplinkUri), die den
+ * PS5-Browser auf http://127.0.0.1:9478/ öffnet. Sie wird als PKG installiert
+ * (Dateien in tile/, siehe README).
  *
  * Dateien in /data/srmod/:
  *   inbox/ (ZIPs)     Mod-ZIPs zum Importieren (ebenso USB-Stick: / und /srmod/)
@@ -48,10 +52,13 @@ int sceKernelSendNotificationRequest(int, notify_request_t *, size_t, int);
 
 #include "ui.h"
 
-#define VERSION   "0.3.2"
+#ifndef VERSION
+#define VERSION "dev"   /* kommt aus der Datei VERSION (siehe Makefile) */
+#endif
 #define APPNAME   "Schneeketten MOD"
 #define HTTP_PORT 9478
 #define MAX_MODS  256
+#define TILE_ID   "SKMD00001"
 
 static char g_base[256]    = "/data/srmod";
 static char g_sandbox[256] = "/mnt/sandbox";
@@ -60,6 +67,7 @@ static char g_src0[300], g_tags[300], g_download0[512];
 static char g_sources[3][320];
 static char g_inbox[5][320];
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+
 
 /* ------------------------------------------------------------ Helfer */
 static void notify(const char *fmt, ...) {
@@ -1112,7 +1120,7 @@ int main(void) {
   crc_init();
 
   int srv = http_listen(port);
-  if (srv < 0) { notify("Dienst laeuft bereits. Oberflaeche: Port %d", port); return 0; }
+  if (srv < 0) { notify("Laeuft bereits. Oberflaeche: Kachel im Medien-Tab oder Port %d", port); return 0; }
   mkdirs(g_src0); mkdirs(g_tags); mkdirs(g_inbox[0]);
 
   char title[32] = "PPSA04930", p[512];

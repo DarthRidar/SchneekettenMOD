@@ -3,7 +3,9 @@
 <radialGradient id="bg" cx="50%" cy="35%" r="80%"><stop offset="0" stop-color="#17408f"/><stop offset="0.55" stop-color="#0a1c44"/><stop offset="1" stop-color="#030816"/></radialGradient>
 <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d6f1ff"/><stop offset="0.5" stop-color="#6fc3ff"/><stop offset="1" stop-color="#1b63d6"/></linearGradient>
 <linearGradient id="m" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#0b2a66"/><stop offset="1" stop-color="#2b6fd6"/></linearGradient>
+<clipPath id="r"><rect width="512" height="512" rx="72"/></clipPath>
 </defs>
+<g clip-path="url(#r)">
 <rect width="512" height="512" rx="72" fill="url(#bg)"/>
 <path d="M0 420 L90 330 L150 380 L235 290 L300 360 L380 300 L512 410 V512 H0Z" fill="url(#m)" opacity="0.55"/>
 <path d="M0 512 V455 L120 400 L230 440 L350 395 L512 450 V512Z" fill="#061330"/>
@@ -16,4 +18,5 @@
 </g>
 <circle cx="256" cy="230" r="17" fill="#d6f1ff"/>
 <text x="256" y="474" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-weight="bold" font-size="33" letter-spacing="3" fill="#d6f1ff">SCHNEEKETTEN <tspan fill="#6fc3ff">MOD</tspan></text>
+</g>
 </svg>

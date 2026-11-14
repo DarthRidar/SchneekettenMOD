@@ -51,7 +51,7 @@ ol{margin:0;padding-left:20px;color:var(--dim);font-size:14px}
 <path d="M50 24V76M27.5 37l45 26M27.5 63l45-26"/>
 <path d="M43 30l7 6 7-6M43 70l7-6 7 6M30 47l8-2-2-8M70 53l-8 2 2 8M30 53l8 2-2 8M70 47l-8-2 2-8"/></g>
 <circle cx="50" cy="50" r="5" fill="#b5e4ff"/></svg>
-<div><h1>SCHNEEKETTEN <span>MOD</span></h1><div class="sub">Offline-Mod-Garage für SnowRunner · PS5</div></div>
+<div class="grow"><h1>SCHNEEKETTEN <span>MOD</span> <small id="ver" style="font-size:14px;letter-spacing:1px;font-weight:500;color:var(--dim);vertical-align:baseline"></small></h1><div class="sub">Offline-Mod-Garage für SnowRunner · PS5 <a id="upd" class="tag t-warn" style="display:none;text-decoration:none" target="_blank" rel="noopener"></a></div></div>
 <div class="pill" id="pill"><b></b><span>verbinde…</span></div>
 </header>
 
@@ -87,7 +87,8 @@ Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div></div>
 const $=id=>document.getElementById(id);
 const hs=n=>n>1073741824?(n/1073741824).toFixed(2)+' GB':n>1048576?(n/1048576).toFixed(1)+' MB':Math.ceil(n/1024)+' KB';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let S=null,last='',picked=[],src=null,open=null,armed=null;
+const REPO='DarthRidar/Schneeketten_Mod';
+let S=null,updChecked=false,last='',picked=[],src=null,open=null,armed=null;
 const P={new:{mode:'orig',pct:10,fix:1000}};
 //ZIP-BEGIN
 async function zipEntries(file){
@@ -192,7 +193,7 @@ async function add(){
   $('go').disabled=false;load(true);
 }
 function render(){
-  $('pill').className='pill'+(S.running?' on':'');
+  $('ver').textContent='v'+S.version;$('pill').className='pill'+(S.running?' on':'');
   $('pill').lastElementChild.textContent=S.running?'SnowRunner läuft':'SnowRunner aus';
   $('ks').textContent='Kill-Switch: '+(S.killswitch?'AN':'AUS');$('ks').className=S.killswitch?'sel':'';
   $('mi').textContent='Spiegeln: '+(S.mirror?'AN':'AUS');$('mi').className=S.mirror?'sel':'';
@@ -210,8 +211,14 @@ ${m.source?`<button onclick="togglePrice('${m.id}','${m.price}')">Preis</button>
 ${open===m.id?`<div id="p_${m.id}" style="margin-top:12px"></div>`:''}</div>`).join('');
   if(open)redraw(open);
 }
-async function load(force){try{S=await(await fetch('/api/state')).json();if(force)last='';render();}
+async function load(force){try{S=await(await fetch('/api/state')).json();if(force)last='';render();checkUpdate();}
   catch(e){$('pill').className='pill';$('pill').lastElementChild.textContent='keine Verbindung';}}
+/* Update-Hinweis: vergleicht mit der Datei VERSION auf GitHub (braucht Internet im Browser) */
+function vcmp(a,b){const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){const d=(x[i]||0)-(y[i]||0);if(d)return d}return 0}
+async function checkUpdate(){if(updChecked||!S)return;updChecked=true;
+  for(const br of['main','master']){try{const r=await fetch('https://raw.githubusercontent.com/'+REPO+'/'+br+'/VERSION',{cache:'no-store'});if(!r.ok)continue;
+    const v=(await r.text()).trim().replace(/^v/,'');if(!/^\d+(\.\d+)*$/.test(v))return;
+    if(vcmp(v,S.version)>0){const a=$('upd');a.textContent='Update verfügbar: v'+v;a.href='https://github.com/'+REPO;a.style.display='inline-block'}return;}catch(e){}}}
 /* Steuerkreuz: Pfeiltasten springen zum nächsten Bedienelement in der Richtung */
 function nav(e){
   const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(!d)return;
