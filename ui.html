@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schneeketten MOD</title>
+<style>
+:root{--bg:#040a18;--card:#0c1933d9;--line:#1f3a6e;--blue:#2f8bff;--ice:#8fd3ff;--txt:#e8f1ff;--dim:#8ea6cf;--ok:#3ddc97;--warn:#ffb347;--bad:#ff5d6c}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.45 system-ui,sans-serif;color:var(--txt);min-height:100vh;
+background:radial-gradient(1200px 600px at 85% -10%,#1b4fb066,transparent),radial-gradient(900px 500px at -10% 110%,#0aa3ff33,transparent),var(--bg)}
+main{max-width:1100px;margin:0 auto;padding:28px 20px 70px}
+header{display:flex;align-items:center;gap:18px;margin-bottom:22px}
+header svg{width:76px;height:76px;filter:drop-shadow(0 0 16px #2f8bff99);flex:none}
+h1{margin:0;font-size:30px;letter-spacing:3px;font-weight:800}
+h1 span{color:var(--ice)}
+.sub{color:var(--dim);font-size:14px}
+.pill{margin-left:auto;padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:#0b1730;font-size:14px;white-space:nowrap}
+.pill b{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:var(--dim)}
+.pill.on b{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+h2{margin:0 0 12px;font-size:15px;color:var(--ice);text-transform:uppercase;letter-spacing:2px}
+h3{margin:14px 0 8px;font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:1px;font-weight:600}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button{font:inherit;color:#fff;background:#13254a;border:1px solid var(--line);border-radius:10px;padding:10px 16px;cursor:pointer}
+button.pri{background:linear-gradient(180deg,#3d97ff,#1e6fe0);border-color:#5aa8ff;font-weight:600}
+button.del{background:#3a1420;border-color:#6b2233}
+button.sel{background:#1e6fe0;border-color:var(--ice);box-shadow:0 0 12px #2f8bff88}
+button:hover{filter:brightness(1.15)}
+button:focus,input:focus{outline:3px solid var(--ice);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+input[type=text]{font:inherit;color:var(--txt);background:#081229;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}
+.pad button{width:54px;padding:10px 0}
+.val{min-width:110px;text-align:center;font-size:20px;font-weight:700;color:var(--ice)}
+.bar{height:10px;border-radius:99px;background:#0a1630;overflow:hidden;margin-top:12px;display:none}
+.bar div{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--ice))}
+#msg{margin-top:12px;font-size:15px;color:var(--ice);min-height:22px}
+.mod{padding:14px 0;border-top:1px solid #16294f}
+.mod:first-child{border-top:0}
+.mod .n{font-weight:600;font-size:18px}.mod .m{color:var(--dim);font-size:13px}
+.tag{display:inline-block;font-size:12px;padding:2px 9px;border-radius:99px;margin:4px 6px 0 0;border:1px solid}
+.t-ok{color:var(--ok);border-color:#1d6b4b}.t-warn{color:var(--warn);border-color:#7a5520}.t-bad{color:var(--bad);border-color:#7a2a33}.t-dim{color:var(--dim);border-color:var(--line)}.t-ice{color:var(--ice);border-color:#2f6fd0}
+.grow{flex:1;min-width:0}
+ol{margin:0;padding-left:20px;color:var(--dim);font-size:14px}
+</style></head><body><main>
+<header>
+<svg viewBox="0 0 100 100" aria-hidden="true">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b5e4ff"/><stop offset="1" stop-color="#1e6fe0"/></linearGradient></defs>
+<circle cx="50" cy="50" r="44" fill="#07142e"/>
+<circle cx="50" cy="50" r="40" fill="none" stroke="url(#g)" stroke-width="8" stroke-dasharray="13.9 7" stroke-linecap="round"/>
+<circle cx="50" cy="50" r="40" fill="none" stroke="#07142e" stroke-width="2.5" stroke-dasharray="13.9 7" stroke-linecap="round"/>
+<g stroke="url(#g)" stroke-width="5" stroke-linecap="round" fill="none">
+<path d="M50 24V76M27.5 37l45 26M27.5 63l45-26"/>
+<path d="M43 30l7 6 7-6M43 70l7-6 7 6M30 47l8-2-2-8M70 53l-8 2 2 8M30 53l8 2-2 8M70 47l-8-2 2-8"/></g>
+<circle cx="50" cy="50" r="5" fill="#b5e4ff"/></svg>
+<div><h1>SCHNEEKETTEN <span>MOD</span></h1><div class="sub">Offline-Mod-Garage für SnowRunner · PS5</div></div>
+<div class="pill" id="pill"><b></b><span>verbinde…</span></div>
+</header>
+
+<div class="card"><h2>Neuer Mod</h2>
+<h3>1 · Quelle</h3>
+<div class="row" id="inbox"></div>
+<div class="sub" id="picked" style="margin-top:8px"></div>
+<input type="file" id="file" multiple accept=".zip,.pak" hidden>
+<h3>2 · Mod-ID (steht auf der mod.io-Seite des Mods)</h3>
+<div class="row"><input type="text" id="mid" inputmode="numeric" placeholder="z. B. 964545" style="width:170px">
+<div class="row pad" id="pad"></div></div>
+<h3>3 · Name im Mod-Browser</h3>
+<input type="text" id="mname" maxlength="60" placeholder="z. B. IX 3880" style="width:100%;max-width:420px">
+<h3>4 · Preis</h3>
+<div id="pnew"></div>
+<div class="row" style="margin-top:16px"><button class="pri" id="go">＋ In die Garage</button></div>
+<div class="bar" id="bar"><div></div></div><div id="msg"></div></div>
+
+<div class="card"><h2>Garage</h2><div id="mods" class="sub">lade…</div></div>
+
+<div class="card"><h2>Einstellungen</h2><div class="row">
+<button id="ks"></button><button id="mi"></button><button class="pri" id="sync">Jetzt installieren</button></div>
+<div class="sub" style="margin-top:10px">Kill-Switch (experimentell, Standard AUS): trennt das Netzwerk, solange SnowRunner läuft. Bei AUS vor dem Mod-Browser das LAN-Kabel ziehen.
+Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div></div>
+
+<div class="card"><h2>So geht's</h2><ol>
+<li>Mod-ZIP von mod.io auf einen USB-Stick legen (Hauptordner oder <b>srmod/</b>) – oder am PC hier hochladen.</li>
+<li>Quelle wählen, Mod-ID eintragen, Preis einstellen, „In die Garage“.</li>
+<li>SnowRunner starten. Die Mods werden automatisch installiert, dann im Mod-Browser einschalten.</li></ol>
+<div class="sub" style="margin-top:12px;color:var(--warn)">Hinweis: Für den Dateizugriff vom PC (ZIPs nach <b>/data/srmod/inbox</b> kopieren, Installation mit <b>make deploy</b>) muss auf der PS5 der FTP-Server <b>ftpsrv</b> laufen – er lauscht auf <b>Port 2121</b>. Diese Oberfläche selbst braucht kein FTP.</div></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const hs=n=>n>1073741824?(n/1073741824).toFixed(2)+' GB':n>1048576?(n/1048576).toFixed(1)+' MB':Math.ceil(n/1024)+' KB';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let S=null,last='',picked=[],src=null,open=null,armed=null;
+const P={new:{mode:'orig',pct:10,fix:1000}};
+//ZIP-BEGIN
+async function zipEntries(file){
+  const tailLen=Math.min(file.size,65557);
+  const tail=new DataView(await file.slice(file.size-tailLen).arrayBuffer());
+  let e=-1;for(let i=tailLen-22;i>=0;i--)if(tail.getUint32(i,true)===0x06054b50){e=i;break;}
+  if(e<0)throw new Error('Keine gültige ZIP-Datei');
+  const cdSize=tail.getUint32(e+12,true),cdOff=tail.getUint32(e+16,true);
+  if(cdOff===0xFFFFFFFF)throw new Error('ZIP64 wird nicht unterstützt – bitte entpacken und die .pak-Dateien wählen');
+  const cd=new DataView(await file.slice(cdOff,cdOff+cdSize).arrayBuffer());
+  const dec=new TextDecoder(),out=[];let p=0;
+  while(p+46<=cd.byteLength&&cd.getUint32(p,true)===0x02014b50){
+    const method=cd.getUint16(p+10,true),csz=cd.getUint32(p+20,true),usz=cd.getUint32(p+24,true),
+      nl=cd.getUint16(p+28,true),xl=cd.getUint16(p+30,true),cl=cd.getUint16(p+32,true),lo=cd.getUint32(p+42,true);
+    const path=dec.decode(new Uint8Array(cd.buffer,p+46,nl));
+    out.push({path,name:path.split(/[\\/]/).pop(),method,csz,usz,lo});
+    p+=46+nl+xl+cl;
+  }
+  return out;
+}
+async function zipBlob(file,en){
+  const lh=new DataView(await file.slice(en.lo,en.lo+30).arrayBuffer());
+  if(lh.getUint32(0,true)!==0x04034b50)throw new Error('ZIP beschädigt');
+  const start=en.lo+30+lh.getUint16(26,true)+lh.getUint16(28,true);
+  const raw=file.slice(start,start+en.csz);
+  if(en.method===0)return raw;
+  if(en.method!==8)throw new Error('Unbekannte ZIP-Kompression');
+  return await new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+}
+function wanted(names){
+  const low=names.map(n=>n.toLowerCase());
+  const ps5=low.some(n=>n.startsWith('playstation_5')||n.startsWith('ps5'));
+  return names.filter((n,i)=>{const l=low[i];
+    if(!l.endsWith('.pak'))return false;
+    if(l==='pc.pak'||l.startsWith('xbox')||l.startsWith('initial.pak'))return false;
+    if(ps5&&l==='playstation_4.pak')return false;
+    return true;});
+}
+//ZIP-END
+const safe=n=>n.replace(/[^A-Za-z0-9._-]/g,'_');
+const nice=n=>n.replace(/\.zip$/i,'').replace(/[._-]+/g,' ').replace(/\s+\d+$/,'').trim();
+const say=t=>{$('msg').textContent=t};
+function priceLabel(p){return p==='orig'?'Originalpreis':p==='free'?'Kostenlos':p.startsWith('pct:')?p.slice(4)+' % vom Original':p.slice(4)+' $ Festpreis'}
+function priceQuery(o){return 'mode='+o.mode+'&val='+(o.mode==='pct'?o.pct:o.mode==='fix'?o.fix:0)}
+function priceHTML(k){const o=P[k],b=(m,t)=>`<button class="${o.mode===m?'sel':''}" onclick="pm('${k}','${m}')">${t}</button>`;
+  let h='<div class="row">'+b('orig','Original')+b('free','Kostenlos')+b('pct','Prozent')+b('fix','Festpreis')+'</div>';
+  if(o.mode==='pct')h+=`<div class="row" style="margin-top:10px"><button onclick="pv('${k}',-10)">−10</button><button onclick="pv('${k}',-1)">−1</button><div class="val">${o.pct} %</div><button onclick="pv('${k}',1)">+1</button><button onclick="pv('${k}',10)">+10</button></div>`;
+  if(o.mode==='fix')h+=`<div class="row" style="margin-top:10px"><button onclick="pv('${k}',-5000)">−5000</button><button onclick="pv('${k}',-500)">−500</button><div class="val">${o.fix} $</div><button onclick="pv('${k}',500)">+500</button><button onclick="pv('${k}',5000)">+5000</button></div><div class="sub" style="margin-top:6px">Das Fahrzeug kostet diesen Betrag, alle Teile des Mods sind gratis.</div>`;
+  return h;}
+function redraw(k,keep){const el=k==='new'?$('pnew'):$('p_'+k);if(!el)return;
+  const i=keep?[...el.querySelectorAll('button')].indexOf(document.activeElement):-1;
+  el.innerHTML=priceHTML(k)+(k==='new'?'':`<div class="row" style="margin-top:10px"><button class="pri" onclick="savePrice('${k}')">Preis speichern</button></div>`);
+  if(i>=0){const b=el.querySelectorAll('button')[i];if(b)b.focus();}}
+function pm(k,m){P[k].mode=m;redraw(k,true)}
+function pv(k,d){const o=P[k];if(o.mode==='pct')o.pct=Math.max(1,Math.min(100,o.pct+d));else o.fix=Math.max(0,Math.min(5000000,o.fix+d));redraw(k,true)}
+async function post(u){const r=await fetch(u,{method:'POST'});say(await r.text());await load(true);return r.ok}
+async function savePrice(id){await post('/api/price?id='+id+'&'+priceQuery(P[id]));}
+function togglePrice(id,cur){if(open===id){open=null}else{open=id;const o={mode:'orig',pct:10,fix:1000};
+  if(cur==='free')o.mode='free';else if(cur.startsWith('pct:')){o.mode='pct';o.pct=+cur.slice(4)}else if(cur.startsWith('fix:')){o.mode='fix';o.fix=+cur.slice(4)}P[id]=o;}
+  last='';render();const b=document.querySelector('#p_'+id+' button');if(b)b.focus();}
+function del(id,btn){if(armed!==id){armed=id;btn.textContent='Wirklich löschen?';setTimeout(()=>{if(armed===id){armed=null;btn.textContent='Löschen'}},4000);return}
+  armed=null;post('/api/delete?id='+id);}
+function pickInbox(i){src={inbox:S.inbox[i]};picked=[];if(!$('mname').value)$('mname').value=nice(src.inbox.name);
+  $('picked').textContent='Gewählt: '+src.inbox.name+' ('+hs(src.inbox.size)+')';last='';render();}
+async function pickFiles(files){src=null;
+  try{const items=[];
+    for(const f of files){
+      if(f.name.toLowerCase().endsWith('.pak'))items.push({name:f.name,get:async()=>f,size:f.size});
+      else{for(const x of await zipEntries(f))if(x.name.toLowerCase().endsWith('.pak'))items.push({name:x.name,get:()=>zipBlob(f,x),size:x.usz});
+        if(!$('mname').value)$('mname').value=nice(f.name);}}
+    const keep=new Set(wanted(items.map(i=>i.name)));picked=items.filter(i=>keep.has(i.name));
+  }catch(e){picked=[];say('Fehler: '+e.message);}
+  if(!picked.length){$('picked').textContent='Keine passenden .pak-Dateien gefunden.';return;}
+  const ps5=picked.some(i=>/^(playstation_5|ps5)/i.test(i.name));
+  $('picked').innerHTML=picked.map(i=>esc(i.name)+' ('+hs(i.size)+')').join(' · ')+
+   (ps5?' <span class="tag t-ok">PS5-Texturen</span>':' <span class="tag t-bad">keine PS5-Texturen – wird im Spiel schwarz</span>');
+  src={files:true};last='';render();}
+async function add(){
+  const id=$('mid').value.trim(),nm=$('mname').value.trim();
+  if(!src){say('Bitte zuerst eine Quelle wählen.');return}
+  if(!/^\d{1,12}$/.test(id)){say('Bitte die Mod-ID (nur Ziffern) eintragen.');return}
+  $('go').disabled=true;
+  try{
+    if(src.inbox){say('Importiere '+src.inbox.name+' … (große Mods brauchen bis zu einer Minute)');
+      const r=await fetch('/api/import?id='+id+'&path='+encodeURIComponent(src.inbox.path)+'&name='+encodeURIComponent(nm),{method:'POST'});
+      const t=await r.text();if(!r.ok)throw new Error(t);say(t);
+    }else{
+      $('bar').style.display='block';const total=picked.reduce((a,i)=>a+i.size,0)||1;let done=0;
+      for(const it of picked){say('Entpacke '+it.name+' …');const b=await it.get(),CH=8<<20;let off=0;
+        do{const end=Math.min(off+CH,b.size);say('Übertrage '+it.name+' …');
+          const r=await fetch(`/api/upload?id=${id}&file=${encodeURIComponent(safe(it.name))}&off=${off}&done=${end>=b.size?1:0}`,{method:'POST',body:b.slice(off,end)});
+          if(!r.ok)throw new Error(await r.text());
+          done+=end-off;off=end;$('bar').firstElementChild.style.width=(100*done/total).toFixed(1)+'%';
+        }while(off<b.size);}
+      if(nm)await fetch('/api/name?id='+id+'&name='+encodeURIComponent(nm),{method:'POST'});
+      $('bar').style.display='none';$('bar').firstElementChild.style.width='0';
+    }
+    if(P.new.mode!=='orig')await fetch('/api/price?id='+id+'&'+priceQuery(P.new),{method:'POST'});
+    say('Fertig. '+(S&&S.running?'„Jetzt installieren“ drücken.':'Wird beim nächsten Start von SnowRunner installiert.'));
+    src=null;picked=[];$('picked').textContent='';$('mid').value='';$('mname').value='';
+  }catch(e){say('Fehler: '+e.message);}
+  $('go').disabled=false;load(true);
+}
+function render(){
+  $('pill').className='pill'+(S.running?' on':'');
+  $('pill').lastElementChild.textContent=S.running?'SnowRunner läuft':'SnowRunner aus';
+  $('ks').textContent='Kill-Switch: '+(S.killswitch?'AN':'AUS');$('ks').className=S.killswitch?'sel':'';
+  $('mi').textContent='Spiegeln: '+(S.mirror?'AN':'AUS');$('mi').className=S.mirror?'sel':'';
+  const j=JSON.stringify(S);if(j===last)return;last=j;
+  $('inbox').innerHTML=S.inbox.map((z,i)=>`<button class="${src&&src.inbox&&src.inbox.path===z.path?'sel':''}" onclick="pickInbox(${i})">📦 ${esc(z.name)} · ${hs(z.size)}</button>`).join('')+
+    `<button class="${src&&src.files?'sel':''}" onclick="$('file').click()">Datei von diesem Gerät …</button>`+
+    (S.inbox.length?'':'<span class="sub">Kein ZIP auf dem USB-Stick oder in /data/srmod/inbox gefunden.</span>');
+  if(!S.mods.length){$('mods').textContent='Noch leer. Oben einen Mod hinzufügen.';return;}
+  $('mods').innerHTML=S.mods.map(m=>`<div class="mod"><div class="row"><div class="grow"><div class="n">${esc(m.name)}</div>
+<div class="m">ID ${m.id} · ${hs(m.size)} · ${m.files.map(esc).join(', ')}</div>
+${m.ps5?'<span class="tag t-ok">PS5-Texturen</span>':'<span class="tag t-bad">ohne PS5-Texturen</span>'}
+${m.installed?'<span class="tag t-ok">im Spiel installiert</span>':S.running?'<span class="tag t-warn">noch nicht installiert</span>':'<span class="tag t-dim">wartet auf Spielstart</span>'}
+${m.source?`<span class="tag t-ice">${priceLabel(m.price)}</span>`:'<span class="tag t-dim">nur im Spiel</span>'}</div>
+${m.source?`<button onclick="togglePrice('${m.id}','${m.price}')">Preis</button>`:''}<button class="del" onclick="del('${m.id}',this)">Löschen</button></div>
+${open===m.id?`<div id="p_${m.id}" style="margin-top:12px"></div>`:''}</div>`).join('');
+  if(open)redraw(open);
+}
+async function load(force){try{S=await(await fetch('/api/state')).json();if(force)last='';render();}
+  catch(e){$('pill').className='pill';$('pill').lastElementChild.textContent='keine Verbindung';}}
+/* Steuerkreuz: Pfeiltasten springen zum nächsten Bedienelement in der Richtung */
+function nav(e){
+  const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(!d)return;
+  const a=document.activeElement;
+  if(a&&a.tagName==='INPUT'&&d[0]&&a.value)return;
+  const els=[...document.querySelectorAll('button,input[type=text]')].filter(x=>!x.disabled&&x.offsetParent);
+  if(!els.length)return;
+  if(!a||!els.includes(a)){els[0].focus();e.preventDefault();return}
+  const r=a.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let best=null,bs=1e9;
+  for(const x of els){if(x===a)continue;const q=x.getBoundingClientRect(),dx=q.left+q.width/2-cx,dy=q.top+q.height/2-cy;
+    const along=dx*d[0]+dy*d[1],across=Math.abs(dx*d[1])+Math.abs(dy*d[0]);if(along<8)continue;
+    const s=along+across*(d[0]?4:1.5);if(s<bs){bs=s;best=x}}
+  if(best){best.focus();best.scrollIntoView({block:'nearest'});e.preventDefault()}
+}
+if(typeof document!=='undefined'&&$('pad')){
+$('pad').innerHTML=[1,2,3,4,5,6,7,8,9,0].map(n=>`<button onclick="$('mid').value+='${n}'">${n}</button>`).join('')+`<button onclick="$('mid').value=$('mid').value.slice(0,-1)">⌫</button>`;
+$('ks').onclick=()=>post('/api/set?killswitch='+(S.killswitch?0:1));
+$('mi').onclick=()=>post('/api/set?mirror='+(S.mirror?0:1));
+$('sync').onclick=()=>post('/api/sync');
+$('go').onclick=add;$('file').onchange=e=>pickFiles([...e.target.files]);
+document.addEventListener('keydown',nav);
+document.addEventListener('dragover',e=>e.preventDefault());
+document.addEventListener('drop',e=>{e.preventDefault();pickFiles([...e.dataTransfer.files])});
+redraw('new');load();setInterval(load,4000);}
+</script></body></html>
