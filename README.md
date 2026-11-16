@@ -37,9 +37,30 @@ Im Ordner `android/` liegt eine kleine App, die die Oberfläche auf dem Handy ö
 (WebView auf `http://<PS5-IP>:9478/`). Beim ersten Start fragt sie die IP der PS5 ab;
 Mod-ZIPs lassen sich direkt vom Telefon hochladen.
 
-Die APK wird von GitHub Actions gebaut (`.github/workflows/android.yml`): nach jedem Push
-liegt sie im **Actions**-Tab unter dem letzten Lauf → *Artifacts* (`SchneekettenMOD-apk`).
-Ein Tag `v*` hängt die APK zusätzlich an ein Release.
+## Bauen über GitHub (Releases)
+
+Der Workflow `.github/workflows/build.yml` baut bei jedem Push die `.elf` und die `.apk`;
+sie liegen dann im **Actions**-Tab unter dem letzten Lauf → *Artifacts*.
+
+Ein **Release mit allen Dateien zum bequemen Download** entsteht bei einem Versions-Tag:
+
+```sh
+git tag v0.8.0
+git push --tags
+```
+
+Das Release enthält dann:
+- `SchneekettenMOD_v0.8.0.elf` – die PS5-Payload (in der CI mit dem ps5-payload-sdk gebaut)
+- `SchneekettenMOD.apk` – die Android-App
+- `SchneekettenMOD-Kachel.pkg` – die Medien-Tab-Kachel, **nur wenn `tile/tile.pkg` im Repo liegt**
+
+Damit das PKG mitkommt, einmalig deine gebaute Kachel ins Repo legen und mitcommitten:
+
+```sh
+cp /pfad/zu/deiner/kachel.pkg tile/tile.pkg
+git add -f tile/tile.pkg
+git commit -m "Kachel-PKG fuer Releases"
+```
 
 ## PS5-Menükachel
 

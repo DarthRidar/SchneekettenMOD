@@ -1,0 +1,106 @@
+name: Build
+
+# Nach jedem Push liegen die gebauten Dateien im Actions-Tab unter dem letzten
+# Lauf -> Artifacts. Ein Tag v* (z. B. "git tag v0.8.0 && git push --tags")
+# erstellt zusaetzlich ein Release mit .elf, .apk und (falls vorhanden) .pkg.
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # ------------------------------------------------------------ PS5-Payload
+  elf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build-Werkzeuge
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm
+
+      - name: ps5-payload-sdk laden
+        run: |
+          cd /tmp
+          wget -q https://github.com/ps5-payload-dev/sdk/releases/latest/download/ps5-payload-sdk.zip
+          sudo mkdir -p /opt/ps5sdk
+          sudo unzip -q -o ps5-payload-sdk.zip -d /opt/ps5sdk
+
+      - name: ELF bauen
+        run: |
+          SDK=$(dirname "$(dirname "$(find /opt/ps5sdk -path '*/toolchain/prospero.mk' | head -1)")")
+          echo "SDK gefunden in: $SDK"
+          make PS5_PAYLOAD_SDK="$SDK"
+          ls -l SchneekettenMOD_v*.elf
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elf
+          path: SchneekettenMOD_v*.elf
+
+  # ------------------------------------------------------------ Android-APK
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Gradle-Wrapper erzeugen
+        working-directory: android
+        run: gradle wrapper --gradle-version 8.7 --no-daemon
+
+      - name: APK bauen
+        working-directory: android
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: APK benennen
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk SchneekettenMOD.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: SchneekettenMOD.apk
+
+  # ------------------------------------------------------------ Release (nur bei Tag v*)
+  release:
+    needs: [elf, apk]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Gebaute Dateien holen
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Dateien sammeln
+        run: |
+          mkdir -p release
+          cp dist/elf/SchneekettenMOD_v*.elf release/ || true
+          cp dist/apk/SchneekettenMOD.apk release/ || true
+          # Kachel-PKG, falls es im Repo liegt (tile/tile.pkg)
+          if [ -f tile/tile.pkg ]; then cp tile/tile.pkg release/SchneekettenMOD-Kachel.pkg; fi
+          ls -l release
+
+      - name: Release erstellen
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          generate_release_notes: true

@@ -9,10 +9,7 @@
  *   3. PS5-Benachrichtigung
  * Wird das Spiel beendet, geht das Netzwerk wieder an.
  *
- * Oberfläche:  http://<PS5-IP>:9478/
- * Auf der Konsole: Kachel "Schneeketten MOD" im Medien-Tab (Title-ID SKMD00001).
- * Die Kachel ist eine Web-Verknüpfung (param.json mit deeplinkUri), die den
- * PS5-Browser bzw. die Android-App auf http://<PS5-IP>:9478/ oeffnet.
+ * Oberfläche:  http://<PS5-IP>:9478/ (Browser oder Android-App).
  *
  * Dateien in /data/srmod/:
  *   inbox/ (ZIPs)     Mod-ZIPs zum Importieren (ebenso USB-Stick: / und /srmod/)
@@ -1119,7 +1116,7 @@ int main(void) {
   crc_init();
 
   int srv = http_listen(port);
-  if (srv < 0) { notify("Laeuft bereits. Oberflaeche: Kachel im Medien-Tab oder Port %d", port); return 0; }
+  if (srv < 0) { notify("Laeuft bereits. Oberflaeche: http://<PS5-IP>:%d", port); return 0; }
   mkdirs(g_src0); mkdirs(g_tags); mkdirs(g_inbox[0]);
 
   char title[32] = "PPSA04930", p[512];
