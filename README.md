@@ -52,7 +52,7 @@ git push --tags
 Das Release enthält dann:
 - `SchneekettenMOD_v0.8.0.elf` – die PS5-Payload (in der CI mit dem ps5-payload-sdk gebaut)
 - `SchneekettenMOD.apk` – die Android-App
-- `SchneekettenMOD-Kachel.pkg` – die Medien-Tab-Kachel (in der CI aus `tile/param.json`
+- `SchneekettenMOD_PS5.pkg` – die Medien-Tab-Kachel (in der CI aus `tile/param.json`
   und `tile/icon0.png` mit dem Paketbauer von kvnhrt/ps5-browser-app erzeugt)
 
 Alle drei werden vollständig von GitHub gebaut – du brauchst dafür weder das PS5-SDK
