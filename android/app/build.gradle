@@ -27,5 +27,8 @@ android {
 }
 
 dependencies {
+    // Richtet alle kotlin-stdlib*-Versionen auf eine aus und verhindert so den
+    // Fehler "Duplicate class kotlin.collections.jdk8.CollectionsJDK8Kt".
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.9.24')
     implementation 'androidx.appcompat:appcompat:1.7.0'
 }
