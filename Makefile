@@ -1,6 +1,6 @@
 # Schneeketten MOD - Offline-Mod-Garage fuer SnowRunner auf der PS5
 #   export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
-#   make          -> srmodd.elf
+#   make          -> SchneekettenMOD_v<Version>.elf
 #   make deploy   -> per FTP in den Payload Manager kopieren (/data/pldmgr/payloads/SchneekettenMOD/)
 #   make test     -> direkt an den ELF-Loader senden (Port 9021)
 #   make host     -> Testversion fuer Linux:
@@ -11,8 +11,8 @@ PS5_PORT ?= 9021
 FTP_PORT ?= 2121
 DEPLOY_DIR ?= /data/pldmgr/payloads/SchneekettenMOD
 
-ELF := srmodd.elf
 VERSION := $(shell cat VERSION)
+ELF := SchneekettenMOD_v$(VERSION).elf
 CFLAGS := -Wall -O2 -DPS5_BUILD -DVERSION=\"$(VERSION)\"
 LIBS := -lpthread
 
@@ -34,15 +34,14 @@ $(ELF): main.c ui.h VERSION
 # anderen Payloads: <Name>_v<Version>.elf und <Name>_v<Version>.elf.json.
 # Aeltere Versionen im Ordner werden vorher entfernt.
 FTP := ftp://$(PS5_HOST):$(FTP_PORT)
-PKGNAME := SchneekettenMOD_v$(VERSION).elf
 
 deploy: $(ELF)
-	python3 mkjson.py $(ELF) $(PKGNAME)
+	python3 mkjson.py $(ELF) $(ELF)
 	@for f in $$(curl -s "$(FTP)$(DEPLOY_DIR)/" | tr -d '\r' | awk '{print $$NF}' | grep -E '\.elf(\.json)?$$'); do \
 	  curl -s "$(FTP)/" -Q "DELE $(DEPLOY_DIR)/$$f" >/dev/null && echo "  entfernt: $$f"; done; true
-	curl -sS --ftp-create-dirs -T $(ELF) "$(FTP)$(DEPLOY_DIR)/$(PKGNAME)"
-	curl -sS -T $(PKGNAME).json "$(FTP)$(DEPLOY_DIR)/$(PKGNAME).json"
-	@echo "  -> $(DEPLOY_DIR)/$(PKGNAME) (+ .json)"
+	curl -sS --ftp-create-dirs -T $(ELF) "$(FTP)$(DEPLOY_DIR)/$(ELF)"
+	curl -sS -T $(ELF).json "$(FTP)$(DEPLOY_DIR)/$(ELF).json"
+	@echo "  -> $(DEPLOY_DIR)/$(ELF) (+ .json)"
 
 test: $(ELF)
 	socat -t 2 FILE:$(ELF) TCP:$(PS5_HOST):$(PS5_PORT)
@@ -55,4 +54,4 @@ ui.h: ui.html
 	python3 mkui.py
 
 clean:
-	rm -f $(ELF) srmodd.host SchneekettenMOD*.elf.json
+	rm -f SchneekettenMOD_v*.elf srmodd.elf srmodd.host SchneekettenMOD*.elf.json
