@@ -14,6 +14,7 @@ DEPLOY_DIR ?= /data/pldmgr/payloads/SchneekettenMOD
 ELF := srmodd.elf
 VERSION := $(shell cat VERSION)
 CFLAGS := -Wall -O2 -DPS5_BUILD -DVERSION=\"$(VERSION)\"
+LIBS := -lpthread
 
 ifeq ($(filter host clean,$(MAKECMDGOALS)),)
   ifdef PS5_PAYLOAD_SDK
@@ -29,12 +30,19 @@ $(ELF): main.c ui.h VERSION
 	$(CC) $(CFLAGS) -o $@ main.c -lpthread
 
 # Kopiert die Payload samt Beschreibung in den Ordner des Payload Managers
-# (ftpsrv muss auf der PS5 laufen, Port $(FTP_PORT)).
+# (ftpsrv muss auf der PS5 laufen, Port $(FTP_PORT)). Namensschema wie bei den
+# anderen Payloads: <Name>_v<Version>.elf und <Name>_v<Version>.elf.json.
+# Aeltere Versionen im Ordner werden vorher entfernt.
+FTP := ftp://$(PS5_HOST):$(FTP_PORT)
+PKGNAME := SchneekettenMOD_v$(VERSION).elf
+
 deploy: $(ELF)
-	python3 mkjson.py $(ELF) SchneekettenMOD.elf.json
-	curl -sS --ftp-create-dirs -T $(ELF) "ftp://$(PS5_HOST):$(FTP_PORT)$(DEPLOY_DIR)/SchneekettenMOD.elf"
-	curl -sS -T SchneekettenMOD.elf.json "ftp://$(PS5_HOST):$(FTP_PORT)$(DEPLOY_DIR)/SchneekettenMOD.elf.json"
-	@echo "  -> $(DEPLOY_DIR)/"
+	python3 mkjson.py $(ELF) $(PKGNAME)
+	@for f in $$(curl -s "$(FTP)$(DEPLOY_DIR)/" | tr -d '\r' | awk '{print $$NF}' | grep -E '\.elf(\.json)?$$'); do \
+	  curl -s "$(FTP)/" -Q "DELE $(DEPLOY_DIR)/$$f" >/dev/null && echo "  entfernt: $$f"; done; true
+	curl -sS --ftp-create-dirs -T $(ELF) "$(FTP)$(DEPLOY_DIR)/$(PKGNAME)"
+	curl -sS -T $(PKGNAME).json "$(FTP)$(DEPLOY_DIR)/$(PKGNAME).json"
+	@echo "  -> $(DEPLOY_DIR)/$(PKGNAME) (+ .json)"
 
 test: $(ELF)
 	socat -t 2 FILE:$(ELF) TCP:$(PS5_HOST):$(PS5_PORT)
@@ -47,4 +55,4 @@ ui.h: ui.html
 	python3 mkui.py
 
 clean:
-	rm -f $(ELF) srmodd.host SchneekettenMOD.elf.json
+	rm -f $(ELF) srmodd.host SchneekettenMOD*.elf.json

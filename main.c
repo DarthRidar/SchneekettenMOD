@@ -12,8 +12,7 @@
  * Oberfläche:  http://<PS5-IP>:9478/
  * Auf der Konsole: Kachel "Schneeketten MOD" im Medien-Tab (Title-ID SKMD00001).
  * Die Kachel ist eine Web-Verknüpfung (param.json mit deeplinkUri), die den
- * PS5-Browser auf http://127.0.0.1:9478/ öffnet. Sie wird als PKG installiert
- * (Dateien in tile/, siehe README).
+ * PS5-Browser bzw. die Android-App auf http://<PS5-IP>:9478/ oeffnet.
  *
  * Dateien in /data/srmod/:
  *   inbox/ (ZIPs)     Mod-ZIPs zum Importieren (ebenso USB-Stick: / und /srmod/)
@@ -58,7 +57,6 @@ int sceKernelSendNotificationRequest(int, notify_request_t *, size_t, int);
 #define APPNAME   "Schneeketten MOD"
 #define HTTP_PORT 9478
 #define MAX_MODS  256
-#define TILE_ID   "SKMD00001"
 
 static char g_base[256]    = "/data/srmod";
 static char g_sandbox[256] = "/mnt/sandbox";
@@ -67,6 +65,7 @@ static char g_src0[300], g_tags[300], g_download0[512];
 static char g_sources[3][320];
 static char g_inbox[5][320];
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+
 
 
 /* ------------------------------------------------------------ Helfer */

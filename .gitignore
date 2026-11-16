@@ -1,4 +1,4 @@
 *.elf
 *.host
 dist/
-SchneekettenMOD.elf.json
+SchneekettenMOD*.elf.json

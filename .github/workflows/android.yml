@@ -1,0 +1,50 @@
+name: Android APK
+
+# Baut die Schneeketten-MOD-App und haengt die APK an den Workflow-Lauf
+# (Actions-Tab -> letzter Lauf -> Artifacts). Bei einem Tag v* wird die APK
+# zusaetzlich an ein GitHub-Release gehaengt.
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug-APK
+        working-directory: android
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: APK umbenennen
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk SchneekettenMOD.apk
+
+      - name: APK als Artifact hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: SchneekettenMOD-apk
+          path: SchneekettenMOD.apk
+
+      - name: APK an Release haengen (nur bei Tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: SchneekettenMOD.apk

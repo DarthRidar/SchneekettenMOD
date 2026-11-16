@@ -13,7 +13,7 @@ mit eingebauter Weboberfläche auf Port **9478**.
 - Installiert sie beim Start von SnowRunner in `download0/Mods/.modio/` (inkl. `info.json` und `userprofile`)
 - Preise pro Mod: Original, kostenlos, Prozent oder Festpreis
 - Warnt bei Mods ohne PS5-Texturen (`playstation_5.pak`) – die erscheinen im Spiel schwarz
-- Eigene Kachel im **Medien-Tab** der PS5 (Web-Verknüpfung, Title-ID `SKMD00001`), bedienbar am Fernseher
+- Android-App (`android/`), die die Oberfläche am Handy öffnet
 - Update-Hinweis in der Oberfläche (vergleicht mit der Datei `VERSION` in diesem Repository)
 - Experimenteller Kill-Switch (Standard: aus)
 
@@ -31,23 +31,19 @@ make host       # Testversion für Linux
 
 Oberfläche: `http://<PS5-IP>:9478/`
 
-## Kachel im Medien-Tab
+## Android-App
 
-Die Kachel ist eine Web-Verknüpfung (`param.json` mit `deeplinkUri`), die den PS5-Browser auf
-`http://127.0.0.1:9478/` öffnet. Sie wird als kleines PKG installiert (getestet auf Firmware 13.60):
+Im Ordner `android/` liegt eine kleine App, die die Oberfläche auf dem Handy öffnet
+(WebView auf `http://<PS5-IP>:9478/`). Beim ersten Start fragt sie die IP der PS5 ab;
+Mod-ZIPs lassen sich direkt vom Telefon hochladen.
 
-```sh
-git clone https://github.com/kvnhrt/ps5-browser-app && cd ps5-browser-app
-cp ../Schneeketten_Mod/tile/param.json ../Schneeketten_Mod/tile/icon0.png assets/
-make pkg        # braucht das .NET SDK
-```
+Die APK wird von GitHub Actions gebaut (`.github/workflows/android.yml`): nach jedem Push
+liegt sie im **Actions**-Tab unter dem letzten Lauf → *Artifacts* (`SchneekettenMOD-apk`).
+Ein Tag `v*` hängt die APK zusätzlich an ein Release.
 
-Das PKG aus `build/` wie gewohnt installieren. Die Kachel zeigt nur etwas an, wenn der Dienst läuft.
+## PS5-Menükachel
+
+Bewusst nicht enthalten. Auf FW 13.60 ließ sich keine zuverlässige Selbst-Installation finden,
+ohne den Start der Payload zu gefährden. Die Oberfläche läuft über Browser oder die Android-App.
 
 ## Status
-
-Früher Stand. Mod-Import, Preisanpassung und Installation sind unter Linux getestet;
-Der Kill-Switch ist auf der PS5 noch nicht verlässlich getestet.
-
-Die Offline-Methode basiert auf der PS4-Anleitung von lzdx.
-Kein offizielles Produkt; „SnowRunner“ ist eine Marke der jeweiligen Rechteinhaber.

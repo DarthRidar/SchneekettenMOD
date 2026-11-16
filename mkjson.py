@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Erzeugt die Beschreibungsdatei fuer den Payload Manager (<datei>.elf.json)."""
+"""Erzeugt die Beschreibungsdatei fuer den Payload Manager (<datei>.elf.json).
+Aufruf: mkjson.py <gebaute.elf> <Dateiname auf der PS5>"""
 import hashlib, json, sys, time
-elf, out = sys.argv[1], sys.argv[2]
+elf, name = sys.argv[1], sys.argv[2]
 ver = open("VERSION").read().strip()
 data = open(elf, "rb").read()
 json.dump({
-    "name": "Schneeketten MOD",
-    "filename": "SchneekettenMOD.elf",
+    "name": "SchneekettenMOD",
+    "filename": name,
     "url": "https://github.com/DarthRidar/Schneeketten_Mod",
     "source": "local",
     "source_direct": "Local",
@@ -19,5 +20,5 @@ json.dump({
     "install_source": "local",
     "install_source_detail": "make deploy",
     "source_name": "Local",
-}, open(out, "w"), indent=2)
-print("  v%s  sha256 %s" % (ver, hashlib.sha256(data).hexdigest()[:16]))
+}, open(name + ".json", "w"), indent=2)
+print("  %s  sha256 %s" % (name, hashlib.sha256(data).hexdigest()[:16]))
