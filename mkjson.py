@@ -8,7 +8,7 @@ data = open(elf, "rb").read()
 json.dump({
     "name": "SchneekettenMOD",
     "filename": name,
-    "url": "https://github.com/DarthRidar/Schneeketten_Mod",
+    "url": "https://github.com/DarthRidar/SchneekettenMOD",
     "source": "local",
     "source_direct": "Local",
     "description": "Offline-Mod-Garage fuer SnowRunner (Oberflaeche: Medien-Tab oder Port 9478)",
