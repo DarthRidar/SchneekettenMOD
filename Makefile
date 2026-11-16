@@ -4,7 +4,7 @@
 #   make deploy   -> per FTP in den Payload Manager kopieren (/data/pldmgr/payloads/SchneekettenMOD/)
 #   make test     -> direkt an den ELF-Loader senden (Port 9021)
 #   make host     -> Testversion fuer Linux:
-#                    SRMOD_BASE=/tmp/sr SRMOD_SANDBOX=/tmp/sb SRMOD_USB=/tmp/usb ./srmodd.host
+#                    SCHNEEKETTENMOD_BASE=/tmp/sr SCHNEEKETTENMOD_SANDBOX=/tmp/sb SCHNEEKETTENMOD_USB=/tmp/usb ./SchneekettenMOD.host
 
 PS5_HOST ?= 10.67.33.119
 PS5_PORT ?= 9021
@@ -47,11 +47,11 @@ test: $(ELF)
 	socat -t 2 FILE:$(ELF) TCP:$(PS5_HOST):$(PS5_PORT)
 
 host: main.c ui.h VERSION
-	cc -Wall -O2 -DVERSION=\"$(VERSION)\" -o srmodd.host main.c -lpthread
+	cc -Wall -O2 -DVERSION=\"$(VERSION)\" -o SchneekettenMOD.host main.c -lpthread
 
 # ui.h wird aus ui.html erzeugt
 ui.h: ui.html
 	python3 mkui.py
 
 clean:
-	rm -f SchneekettenMOD_v*.elf srmodd.elf srmodd.host SchneekettenMOD*.elf.json
+	rm -f SchneekettenMOD_v*.elf SchneekettenMOD.host SchneekettenMOD*.elf.json srmodd.elf srmodd.host

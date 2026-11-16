@@ -1,4 +1,4 @@
-# Schneeketten MOD
+# SchneekettenMOD
 
 Offline-Mod-Garage für **SnowRunner** auf einer gejailbreakten **PS5** (PPSA04930).
 Ein Hintergrunddienst (Payload für das [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk))

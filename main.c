@@ -1,5 +1,5 @@
 /*
- * Schneeketten MOD – Offline-Mod-Garage für SnowRunner auf der PS5
+ * SchneekettenMOD – Offline-Mod-Garage für SnowRunner auf der PS5
  * (Payload fuer ps5-payload-sdk)
  *
  * Läuft im Hintergrund. Sobald SnowRunner startet:
@@ -51,7 +51,7 @@ int sceKernelSendNotificationRequest(int, notify_request_t *, size_t, int);
 #ifndef VERSION
 #define VERSION "dev"   /* kommt aus der Datei VERSION (siehe Makefile) */
 #endif
-#define APPNAME   "Schneeketten MOD"
+#define APPNAME   "SchneekettenMOD"
 #define HTTP_PORT 9478
 #define MAX_MODS  256
 
@@ -78,7 +78,7 @@ static void notify(const char *fmt, ...) {
   snprintf(req.message, sizeof req.message, APPNAME "\n%s", msg);
   sceKernelSendNotificationRequest(0, &req, sizeof req, 0);
 #endif
-  printf("[srmodd] %s\n", msg);
+  printf("[SchneekettenMOD] %s\n", msg);
   fflush(stdout);
 }
 
@@ -1098,10 +1098,10 @@ static int http_listen(int port) {
 int main(void) {
   const char *e;
   int port = HTTP_PORT;
-  if ((e = getenv("SRMOD_BASE")))    snprintf(g_base, sizeof g_base, "%s", e);
-  if ((e = getenv("SRMOD_SANDBOX"))) snprintf(g_sandbox, sizeof g_sandbox, "%s", e);
-  if ((e = getenv("SRMOD_USB")))     snprintf(g_usb, sizeof g_usb, "%s", e);
-  if ((e = getenv("SRMOD_PORT")))    port = atoi(e);
+  if ((e = getenv("SCHNEEKETTENMOD_BASE")))    snprintf(g_base, sizeof g_base, "%s", e);
+  if ((e = getenv("SCHNEEKETTENMOD_SANDBOX"))) snprintf(g_sandbox, sizeof g_sandbox, "%s", e);
+  if ((e = getenv("SCHNEEKETTENMOD_USB")))     snprintf(g_usb, sizeof g_usb, "%s", e);
+  if ((e = getenv("SCHNEEKETTENMOD_PORT")))    port = atoi(e);
   snprintf(g_src0, sizeof g_src0, "%s/mods", g_base);
   snprintf(g_tags, sizeof g_tags, "%s/tags", g_base);
   snprintf(g_sources[0], sizeof g_sources[0], "%s", g_src0);
@@ -1139,7 +1139,7 @@ int main(void) {
     } else if (!now && running) net_up();
     running = now;
     pthread_mutex_unlock(&g_lock);
-    if (getenv("SRMOD_ONCE")) break;
+    if (getenv("SCHNEEKETTENMOD_ONCE")) break;
     sleep(2);
   }
   return 0;

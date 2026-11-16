@@ -17,6 +17,6 @@
 <path d="M230 156l26 22 26-22M230 304l26-22 26 22M183 219l30-8-8-30M329 241l-30 8 8 30M183 241l30 8-8 30M329 219l-30-8 8-30"/>
 </g>
 <circle cx="256" cy="230" r="17" fill="#d6f1ff"/>
-<text x="256" y="474" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-weight="bold" font-size="33" letter-spacing="3" fill="#d6f1ff">SCHNEEKETTEN <tspan fill="#6fc3ff">MOD</tspan></text>
+<text x="256" y="474" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-weight="bold" font-size="33" letter-spacing="1" fill="#d6f1ff">Schnee<tspan fill="#6fc3ff">kettenMOD</tspan></text>
 </g>
 </svg>

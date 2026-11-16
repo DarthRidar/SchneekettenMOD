@@ -135,7 +135,7 @@ public class MainActivity extends AppCompatActivity {
                 + "button{font:inherit;color:#fff;background:#1e6fe0;border:0;border-radius:10px;"
                 + "padding:12px 18px;margin:8px 6px;cursor:pointer}.g{background:#13254a}</style></head><body><div>"
                 + "<h1>Keine Verbindung</h1><p>Die PlayStation ist unter <b>" + url() + "</b> nicht erreichbar. "
-                + "Läuft der Dienst (srmodd), und ist das Handy im selben Netz?</p>"
+                + "Läuft der Dienst (SchneekettenMOD), und ist das Handy im selben Netz?</p>"
                 + "<button onclick='Android.reload()'>Erneut versuchen</button>"
                 + "<button class='g' onclick='Android.changeServer()'>PS5-Adresse ändern</button>"
                 + "</div></body></html>";
