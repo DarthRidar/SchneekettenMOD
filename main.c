@@ -1,18 +1,18 @@
 /*
  * Schneeketten MOD – Offline-Mod-Garage für SnowRunner auf der PS5
- * (Payload für ps5-payload-sdk, Dienstname: srmodd)
+ * (Payload fuer ps5-payload-sdk)
  *
  * Läuft im Hintergrund. Sobald SnowRunner startet:
  *   1. Kill-Switch: Netzwerk-Schnittstellen abschalten (wie LAN-Kabel ziehen)
- *   2. Mods aus /data/srmod/mods/<ID>/ (und USB: srmod/mods/<ID>/) in den
+ *   2. Mods aus /data/SchneekettenMOD/mods/<ID>/ (und USB: SchneekettenMOD/mods/<ID>/) in den
  *      Mod-Ordner des Spiels bringen, Preise anpassen, info.json + userprofile
  *   3. PS5-Benachrichtigung
  * Wird das Spiel beendet, geht das Netzwerk wieder an.
  *
  * Oberfläche:  http://<PS5-IP>:9478/ (Browser oder Android-App).
  *
- * Dateien in /data/srmod/:
- *   inbox/ (ZIPs)     Mod-ZIPs zum Importieren (ebenso USB-Stick: / und /srmod/)
+ * Dateien in /data/SchneekettenMOD/:
+ *   inbox/ (ZIPs)     Mod-ZIPs zum Importieren (ebenso USB-Stick: / und /SchneekettenMOD/)
  *   mods/<ID>/       Garage: *.pak, name.txt, price.txt
  *   title.txt        andere Title-ID (Standard: PPSA04930)
  *   killswitch       vorhanden = Netzwerk aus, solange das Spiel laeuft (experimentell)
@@ -55,7 +55,7 @@ int sceKernelSendNotificationRequest(int, notify_request_t *, size_t, int);
 #define HTTP_PORT 9478
 #define MAX_MODS  256
 
-static char g_base[256]    = "/data/srmod";
+static char g_base[256]    = "/data/SchneekettenMOD";
 static char g_sandbox[256] = "/mnt/sandbox";
 static char g_usb[256]     = "/mnt/usb";
 static char g_src0[300], g_tags[300], g_download0[512];
@@ -1105,13 +1105,13 @@ int main(void) {
   snprintf(g_src0, sizeof g_src0, "%s/mods", g_base);
   snprintf(g_tags, sizeof g_tags, "%s/tags", g_base);
   snprintf(g_sources[0], sizeof g_sources[0], "%s", g_src0);
-  snprintf(g_sources[1], sizeof g_sources[1], "%s0/srmod/mods", g_usb);
-  snprintf(g_sources[2], sizeof g_sources[2], "%s1/srmod/mods", g_usb);
+  snprintf(g_sources[1], sizeof g_sources[1], "%s0/SchneekettenMOD/mods", g_usb);
+  snprintf(g_sources[2], sizeof g_sources[2], "%s1/SchneekettenMOD/mods", g_usb);
   snprintf(g_inbox[0], sizeof g_inbox[0], "%s/inbox", g_base);
   snprintf(g_inbox[1], sizeof g_inbox[1], "%s0", g_usb);
-  snprintf(g_inbox[2], sizeof g_inbox[2], "%s0/srmod", g_usb);
+  snprintf(g_inbox[2], sizeof g_inbox[2], "%s0/SchneekettenMOD", g_usb);
   snprintf(g_inbox[3], sizeof g_inbox[3], "%s1", g_usb);
-  snprintf(g_inbox[4], sizeof g_inbox[4], "%s1/srmod", g_usb);
+  snprintf(g_inbox[4], sizeof g_inbox[4], "%s1/SchneekettenMOD", g_usb);
   signal(SIGPIPE, SIG_IGN);
   crc_init();
 

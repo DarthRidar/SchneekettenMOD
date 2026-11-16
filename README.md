@@ -1,15 +1,15 @@
 # Schneeketten MOD
 
 Offline-Mod-Garage für **SnowRunner** auf einer gejailbreakten **PS5** (PPSA04930).
-Ein Hintergrunddienst (`srmodd`, Payload für das [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk))
+Ein Hintergrunddienst (Payload für das [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk))
 mit eingebauter Weboberfläche auf Port **9478**.
 
 ![Logo](tile/icon0.png)
 
 ## Was es macht
 
-- Importiert mod.io-ZIPs vom USB-Stick (`/` oder `srmod/`), aus `/data/srmod/inbox` oder per Browser-Upload
-- Legt die Mods in der Garage ab (`/data/srmod/mods/<Mod-ID>/`)
+- Importiert mod.io-ZIPs vom USB-Stick (`/` oder `SchneekettenMOD/`), aus `/data/SchneekettenMOD/inbox` oder per Browser-Upload
+- Legt die Mods in der Garage ab (`/data/SchneekettenMOD/mods/<Mod-ID>/`)
 - Installiert sie beim Start von SnowRunner in `download0/Mods/.modio/` (inkl. `info.json` und `userprofile`)
 - Preise pro Mod: Original, kostenlos, Prozent oder Festpreis
 - Warnt bei Mods ohne PS5-Texturen (`playstation_5.pak`) – die erscheinen im Spiel schwarz
@@ -23,7 +23,7 @@ Der Mod-Browser im Spiel bleibt nur offen, wenn die PS5 **kein Netzwerk** hat (L
 
 ```sh
 export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
-make            # srmodd.elf
+make            # SchneekettenMOD_v<Version>.elf
 make deploy     # per FTP in den Payload Manager (/data/pldmgr/payloads/SchneekettenMOD/, ftpsrv Port 2121)
 make test       # direkt an den ELF-Loader (Port 9021)
 make host       # Testversion für Linux
