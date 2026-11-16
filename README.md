@@ -52,15 +52,11 @@ git push --tags
 Das Release enthält dann:
 - `SchneekettenMOD_v0.8.0.elf` – die PS5-Payload (in der CI mit dem ps5-payload-sdk gebaut)
 - `SchneekettenMOD.apk` – die Android-App
-- `SchneekettenMOD-Kachel.pkg` – die Medien-Tab-Kachel, **nur wenn `tile/tile.pkg` im Repo liegt**
+- `SchneekettenMOD-Kachel.pkg` – die Medien-Tab-Kachel (in der CI aus `tile/param.json`
+  und `tile/icon0.png` mit dem Paketbauer von kvnhrt/ps5-browser-app erzeugt)
 
-Damit das PKG mitkommt, einmalig deine gebaute Kachel ins Repo legen und mitcommitten:
-
-```sh
-cp /pfad/zu/deiner/kachel.pkg tile/tile.pkg
-git add -f tile/tile.pkg
-git commit -m "Kachel-PKG fuer Releases"
-```
+Alle drei werden vollständig von GitHub gebaut – du brauchst dafür weder das PS5-SDK
+noch .NET lokal.
 
 ## PS5-Menükachel
 
