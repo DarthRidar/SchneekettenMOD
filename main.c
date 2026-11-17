@@ -78,6 +78,7 @@ static volatile sig_atomic_t g_quit;   /* gesetzt durch "Beenden"-Knopf oder SIG
 static FILE *g_rep;                    /* Abgleich-Protokoll, nur waehrend sync_all offen */
 
 static volatile sig_atomic_t g_sig;    /* zuletzt empfangenes Signal (wird in der Hauptschleife protokolliert) */
+static char g_lastnet[200];            /* zuletzt protokollierter Netzwerkzustand */
 static int g_evfd = -1;                /* events.log, dauerhaft offen */
 static char g_alive[320];              /* alive.txt: Lebenszeichen + Marker fuer sauberes Ende */
 
@@ -843,6 +844,31 @@ static int route_del_default(struct in_addr gw) { return route_msg(RTM_DELETE, g
 
 static int g_mode;   /* 1 = Schnittstellen abschalten, 2 = nur Standard-Route entfernen */
 
+/* Kurzbeschreibung des Netzwerkzustands: "eth0=10.0.0.5 gw=10.0.0.1" */
+static void net_snapshot(char *out, size_t n) {
+  struct ifaddrs *ifa, *i;
+  size_t k = 0;
+  out[0] = 0;
+  if (!getifaddrs(&ifa)) {
+    for (i = ifa; i; i = i->ifa_next) {
+      if (!i->ifa_name || (i->ifa_flags & IFF_LOOPBACK) || !(i->ifa_flags & IFF_UP)) continue;
+      if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
+      char ip[24];
+      inet_ntop(AF_INET, &((struct sockaddr_in *)i->ifa_addr)->sin_addr, ip, sizeof ip);
+      k += (size_t)snprintf(out + k, n - k, "%s%s=%s", k ? " " : "", i->ifa_name, ip);
+      if (k >= n) { k = n - 1; break; }
+    }
+    freeifaddrs(ifa);
+  }
+  if (!k) snprintf(out, n, "keine IP");
+  struct in_addr g;
+  size_t l = strlen(out);
+  if (l + 24 < n) {
+    if (!find_default_gw(&g)) { char ip[24]; inet_ntop(AF_INET, &g, ip, sizeof ip); snprintf(out + l, n - l, " gw=%s", ip); }
+    else snprintf(out + l, n - l, " KEIN gw");
+  }
+}
+
 static void net_down(int mode) {
   struct ifaddrs *ifa, *i;
   if (g_mode) return;                      /* schon abgeschaltet */
@@ -902,9 +928,11 @@ static void net_up(void) {
     strncpy(ifr.ifr_name, g_down[k].name, IFNAMSIZ - 1);
     memcpy(&ifr.ifr_addr, &g_down[k].addr, sizeof(struct sockaddr_in));
     int rc = if_ioctl(SIOCSIFADDR, &ifr);
+    int er = errno;
     memcpy(&ifr.ifr_addr, &g_down[k].mask, sizeof(struct sockaddr_in));
     if (!rc) if_ioctl(SIOCSIFNETMASK, &ifr);
-    if (!rc && if_has_addr(g_down[k].name)) restored++; else missing++;
+    if (!rc && if_has_addr(g_down[k].name)) restored++;
+    else { missing++; ev("IP auf %s setzen: %s (errno %d)", g_down[k].name, rc ? "FEHLER" : "gesetzt, aber nicht sichtbar", rc ? er : 0); }
   }
   g_ndown = 0;
   int gw_ok = 0;
@@ -921,17 +949,18 @@ static void net_up(void) {
   g_mode = 0;
 }
 #else
+static void net_snapshot(char *out, size_t n) { snprintf(out, n, "(nur PS5)"); }
 static void net_down(int mode) { (void)mode; notify("(Kill-Switch nur auf der PS5)"); }
 static void net_up(void) {}
 #endif
 
-/* killswitch-Datei: leer/"1" = Schnittstellen aus, "2" = nur Route. Rueckgabe 0 = aus. */
+/* killswitch-Datei: "1" = Schnittstellen aus (unzuverlaessig, nur per API), sonst = nur Route weg. Rueckgabe 0 = aus. */
 static int ks_mode(void) {
   char p[400], v[8];
   snprintf(p, sizeof p, "%s/killswitch", g_base);
   if (!is_file(p)) return 0;
-  read_line(p, v, sizeof v, "1");
-  return v[0] == '2' ? 2 : 1;
+  read_line(p, v, sizeof v, "2");
+  return v[0] == '1' ? 1 : 2;   /* leere Datei (alte Versionen) und alles Unbekannte = "Nur Internet aus" */
 }
 
 /* ------------------------------------------------------------ Import aus ZIP */
@@ -1436,15 +1465,23 @@ int main(void) {
       strftime(tb, sizeof tb, "%d.%m. %H:%M:%S", &tmv);
       write_text(g_alive, tb);
       last_alive = tn;
+      char sn[200];
+      net_snapshot(sn, sizeof sn);
+      if (strcmp(sn, g_lastnet)) { ev("Netz geaendert: %s", sn); snprintf(g_lastnet, sizeof g_lastnet, "%s", sn); }
     }
     pthread_mutex_lock(&g_lock);
     int now = is_dir(g_download0);
     if (now && !running) {
       ev("SnowRunner gestartet (Kill-Switch: %s)", ks_mode() == 2 ? "Route" : ks_mode() == 1 ? "Schnittstellen" : "aus");
-      if (ks_mode()) net_down(ks_mode());
+      { char sn[200]; net_snapshot(sn, sizeof sn); ev("Netz vorher: %s", sn); }
+      if (ks_mode()) { net_down(ks_mode()); char sn[200]; net_snapshot(sn, sizeof sn); ev("Netz nach Kill-Switch: %s", sn); }
       sync_all(g_download0, NULL, 0);
       last_dump = time(NULL) - 10;   /* erster Diagnose-Baum ca. 10 s nach dem Start */
-    } else if (!now && running) { ev("SnowRunner beendet"); net_up(); }
+    } else if (!now && running) {
+      ev("SnowRunner beendet");
+      net_up();
+      char sn[200]; net_snapshot(sn, sizeof sn); ev("Netz nach Spielende: %s", sn);
+    }
     running = now;
     pthread_mutex_unlock(&g_lock);
     if (running && time(NULL) - last_dump >= 20) { dump_tree(); last_dump = time(NULL); }

@@ -78,7 +78,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,monos
 
 <div class="card"><h2>Einstellungen</h2><div class="row">
 <button id="ks"></button><button id="mi"></button></div>
-<div class="sub" style="margin-top:10px">Kill-Switch (experimentell, Standard AUS), solange SnowRunner läuft: <b>Nur Internet aus</b> entfernt nur die Standard-Route – das Heimnetz und diese Oberfläche bleiben erreichbar (empfohlen). <b>Netzwerk aus</b> schaltet die Schnittstellen ganz ab (Oberfläche dann nicht erreichbar). Nach dem Spiel wird alles automatisch wiederhergestellt.
+<div class="sub" style="margin-top:10px">Kill-Switch (experimentell, Standard AUS), solange SnowRunner läuft: <b>Nur Internet aus</b> entfernt nur die Standard-Route: kein Internet, aber Heimnetz und diese Oberfläche bleiben erreichbar. Nach dem Spiel wird die Route automatisch wieder eingetragen. (Die frühere Stufe „Netzwerk aus“ ist entfernt – die PS5 bekam danach keine IP-Adresse zurück.)
 Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div></div>
 
 <div class="card"><h2>Letzter Spielstart</h2><div class="sub" style="margin-bottom:10px">Was beim Start von SnowRunner eingespielt wurde (<b>last-sync.txt</b>). „Ereignisse“ (<b>events.log</b>) zeigt Start, Spielende, Netzwerk-Schritte und ob der letzte Lauf abgebrochen wurde. Alles in <b>/data/SchneekettenMOD/</b>.</div><pre id="rep">lade…</pre><div class="row" style="margin-top:10px"><button id="ev">Ereignisse anzeigen</button><button id="dg">Diagnose anzeigen (Mod-Ordner des Spiels)</button></div><pre id="evt" style="display:none;margin-top:10px"></pre><pre id="dgt" style="display:none;margin-top:10px"></pre></div>
@@ -204,7 +204,7 @@ function render(){
   $('ver').textContent='v'+S.version;$('pill').className='pill'+(S.running?' on':'');
   $('pill').lastElementChild.textContent=S.running?'SnowRunner läuft':'Bereit';
   if(S.sync!==lastSync){lastSync=S.sync;fetch('/api/report').then(r=>r.text()).then(t=>{$('rep').textContent=t}).catch(()=>{});}
-  $('ks').textContent='Kill-Switch: '+['AUS','Netzwerk aus','Nur Internet aus'][S.killswitch||0];$('ks').className=S.killswitch?'sel':'';
+  $('ks').textContent='Kill-Switch: '+['AUS','Nur Internet aus','Nur Internet aus'][S.killswitch||0];$('ks').className=S.killswitch?'sel':'';
   $('mi').textContent='Spiegeln: '+(S.mirror?'AN':'AUS');$('mi').className=S.mirror?'sel':'';
   const j=JSON.stringify(S);if(j===last)return;last=j;
   $('inbox').innerHTML=S.inbox.map((z,i)=>`<button class="${src&&src.inbox&&src.inbox.path===z.path?'sel':''}" onclick="pickInbox(${i})">📦 ${esc(z.name)} · ${hs(z.size)}</button>`).join('')+
@@ -243,7 +243,7 @@ function nav(e){
   if(best){best.focus();best.scrollIntoView({block:'nearest'});e.preventDefault()}
 }
 if(typeof document!=='undefined'&&$('mid')){
-$('ks').onclick=()=>post('/api/set?killswitch='+[2,0,1][S.killswitch||0]);
+$('ks').onclick=()=>post('/api/set?killswitch='+[2,0,0][S.killswitch||0]);
 $('mi').onclick=()=>post('/api/set?mirror='+(S.mirror?0:1));
 $('sync').onclick=()=>post('/api/sync');
 $('ev').onclick=async()=>{const e=$('evt');e.style.display='block';e.textContent='lade…';try{e.textContent=await(await fetch('/api/events')).text();e.scrollTop=e.scrollHeight}catch(x){e.textContent='Fehler: '+x.message}};
