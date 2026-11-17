@@ -125,5 +125,10 @@ jobs:
       - name: Release erstellen
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ github.ref_name }} (Beta)
+          prerelease: true
           files: release/*
           generate_release_notes: true
+          body: |
+            **Beta-Version.** SchneekettenMOD befindet sich in der Entwicklung und kann Fehler enthalten.
+            Nutzung auf eigene Gefahr; auf einer gejailbreakten PS5 nur offline betreiben.

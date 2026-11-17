@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SchneekettenMOD</title>
+<title>SchneekettenMOD (Beta)</title>
 <style>
 :root{--bg:#040a18;--card:#0c1933d9;--line:#1f3a6e;--blue:#2f8bff;--ice:#8fd3ff;--txt:#e8f1ff;--dim:#8ea6cf;--ok:#3ddc97;--warn:#ffb347;--bad:#ff5d6c}
 *{box-sizing:border-box}
@@ -39,6 +39,7 @@ input[type=text]{font:inherit;color:var(--txt);background:#081229;border:1px sol
 .t-ok{color:var(--ok);border-color:#1d6b4b}.t-warn{color:var(--warn);border-color:#7a5520}.t-bad{color:var(--bad);border-color:#7a2a33}.t-dim{color:var(--dim);border-color:var(--line)}.t-ice{color:var(--ice);border-color:#2f6fd0}
 .grow{flex:1;min-width:0}
 ol{margin:0;padding-left:20px;color:var(--dim);font-size:14px}
+.beta{font-size:11px;letter-spacing:2px;font-weight:700;color:#ffb347;border:1px solid #7a5520;border-radius:6px;padding:2px 7px;vertical-align:middle}
 pre{white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,monospace;color:var(--dim);background:#081229;border:1px solid var(--line);border-radius:10px;padding:12px;max-height:340px;overflow:auto;margin:0}
 </style></head><body><main>
 <header>
@@ -51,7 +52,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,monos
 <path d="M50 24V76M27.5 37l45 26M27.5 63l45-26"/>
 <path d="M43 30l7 6 7-6M43 70l7-6 7 6M30 47l8-2-2-8M70 53l-8 2 2 8M30 53l8 2-2 8M70 47l-8-2 2-8"/></g>
 <circle cx="50" cy="50" r="5" fill="#b5e4ff"/></svg>
-<div class="grow"><h1>Schneeketten<span>MOD</span> <small id="ver" style="font-size:14px;letter-spacing:1px;font-weight:500;color:var(--dim);vertical-align:baseline"></small></h1><div class="sub">Offline-Mod-Garage für SnowRunner · PS5 <a id="upd" class="tag t-warn" style="display:none;text-decoration:none" target="_blank" rel="noopener"></a></div></div>
+<div class="grow"><h1>Schneeketten<span>MOD</span> <small id="ver" style="font-size:14px;letter-spacing:1px;font-weight:500;color:var(--dim);vertical-align:baseline"></small> <span class="beta">BETA</span></h1><div class="sub">Offline-Mod-Garage für SnowRunner · PS5 <a id="upd" class="tag t-warn" style="display:none;text-decoration:none" target="_blank" rel="noopener"></a></div></div>
 <div class="pill" id="pill"><b></b><span>verbinde…</span></div>
 </header>
 
@@ -80,7 +81,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,monos
 <div class="sub" style="margin-top:10px">Kill-Switch (experimentell, Standard AUS): trennt das Netzwerk, solange SnowRunner läuft – diese Oberfläche ist dann nicht erreichbar. Nach dem Spiel schaltet sich das Netzwerk samt Gateway von selbst wieder ein. Bei AUS vor dem Mod-Browser das LAN-Kabel ziehen.
 Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div></div>
 
-<div class="card"><h2>Letzter Spielstart</h2><div class="sub" style="margin-bottom:10px">Was beim Start von SnowRunner eingespielt wurde (Protokoll in <b>/data/SchneekettenMOD/last-sync.txt</b>, Diagnose in <b>diag-tree.txt</b>).</div><pre id="rep">lade…</pre></div>
+<div class="card"><h2>Letzter Spielstart</h2><div class="sub" style="margin-bottom:10px">Was beim Start von SnowRunner eingespielt wurde (Protokoll in <b>/data/SchneekettenMOD/last-sync.txt</b>, Diagnose in <b>diag-tree.txt</b>).</div><pre id="rep">lade…</pre><div class="row" style="margin-top:10px"><button id="dg">Diagnose anzeigen (Mod-Ordner des Spiels)</button></div><pre id="dgt" style="display:none;margin-top:10px"></pre></div>
 
 <div class="card"><h2>Beenden</h2><div class="row"><button class="del" id="quit">SchneekettenMOD beenden</button><span class="sub" style="flex:1;min-width:0">SchneekettenMOD läuft sonst dauerhaft im Hintergrund – auch wenn SnowRunner beendet wird. Beim Beenden wird das Netzwerk wieder eingeschaltet.</span></div></div>
 
@@ -245,6 +246,7 @@ if(typeof document!=='undefined'&&$('mid')){
 $('ks').onclick=()=>post('/api/set?killswitch='+(S.killswitch?0:1));
 $('mi').onclick=()=>post('/api/set?mirror='+(S.mirror?0:1));
 $('sync').onclick=()=>post('/api/sync');
+$('dg').onclick=async()=>{const e=$('dgt');e.style.display='block';e.textContent='lade…';try{e.textContent=await(await fetch('/api/diag')).text()}catch(x){e.textContent='Fehler: '+x.message}};
 $('quit').onclick=async()=>{const b=$('quit');
   if(armed!=='quit'){armed='quit';b.textContent='Wirklich beenden?';setTimeout(()=>{if(armed==='quit'){armed=null;b.textContent='SchneekettenMOD beenden'}},5000);return}
   armed=null;clearInterval(window.poll);

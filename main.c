@@ -1156,6 +1156,17 @@ static void handle(int fd) {
 
   if (!strcmp(path, "/") && !post) { reply(fd, 200, "text/html; charset=utf-8", ui_html, ui_html_len); return; }
   if (!strcmp(path, "/api/state")) { pthread_mutex_lock(&g_lock); api_state(fd); pthread_mutex_unlock(&g_lock); return; }
+  if (!strcmp(path, "/api/diag") && !post) {
+    char dp[400];
+    snprintf(dp, sizeof dp, "%s/diag-tree.txt", g_base);
+    FILE *df = fopen(dp, "rb");
+    if (!df) { reply_text(fd, 200, "Noch keine Diagnose. Sie entsteht ca. 10 Sekunden nach dem Start von SnowRunner und wird alle 20 Sekunden aktualisiert."); return; }
+    static char db[32768];
+    size_t dn = fread(db, 1, sizeof db - 1, df);
+    fclose(df);
+    reply(fd, 200, "text/plain; charset=utf-8", db, dn);
+    return;
+  }
   if (!strcmp(path, "/api/report") && !post) {   /* nur lesen - darf per GET */
     char rp[400];
     snprintf(rp, sizeof rp, "%s/last-sync.txt", g_base);
