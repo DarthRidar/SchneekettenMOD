@@ -17,6 +17,12 @@
  *   title.txt        andere Title-ID (Standard: PPSA04930)
  *   killswitch       vorhanden = Netzwerk aus, solange das Spiel laeuft (experimentell)
  *   mirror           vorhanden = im Spiel löschen, was nicht in der Garage ist
+ *   last-sync.txt    Protokoll des letzten Abgleichs (pro Mod: kopiert / übersprungen / Warnungen)
+ *   installed.txt    IDs, die beim letzten Spielstart wirklich eingespielt wurden
+ *   diag-tree.txt    Verzeichnisbaum des Spiel-Mod-Ordners (Diagnose, entsteht während das Spiel läuft)
+ *
+ * Läuft dauerhaft weiter, bis "Beenden" in der Oberfläche gedrückt wird. Beim Beenden
+ * (auch per SIGTERM) wird das Netzwerk wieder eingeschaltet.
  */
 #include <ctype.h>
 #include <dirent.h>
@@ -36,12 +42,16 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <time.h>
 
 #ifdef PS5_BUILD
+#include <sys/types.h>
 #include <ifaddrs.h>
 #include <net/if.h>
+#include <net/route.h>
 #include <sys/ioctl.h>
 #include <sys/sockio.h>
+#include <sys/sysctl.h>
 typedef struct { char unused[45]; char message[3075]; } notify_request_t;
 int sceKernelSendNotificationRequest(int, notify_request_t *, size_t, int);
 #endif
@@ -62,7 +72,11 @@ static char g_src0[300], g_tags[300], g_download0[512];
 static char g_sources[3][320];
 static char g_inbox[5][320];
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static volatile sig_atomic_t g_quit;   /* gesetzt durch "Beenden"-Knopf oder SIGTERM */
+static FILE *g_rep;                    /* Abgleich-Protokoll, nur waehrend sync_all offen */
 
+static void on_term(int sig) { (void)sig; g_quit = 1; }
+#define REP(...) do { if (g_rep) fprintf(g_rep, __VA_ARGS__); } while (0)
 
 
 /* ------------------------------------------------------------ Helfer */
@@ -528,50 +542,60 @@ static int patch_pak(const char *src, const char *dst, const char *price) {
 }
 
 /* ------------------------------------------------------------ Abgleich */
-static int sync_mod(const char *srcdir, const char *dstdir, const char *id, int *no_ps5) {
-  if (mkdirs(dstdir)) return -1;
+static int sync_mod(const char *srcdir, const char *dstdir, const char *id, int *no_ps5, int *valid) {
+  *valid = 0;
   DIR *d = opendir(srcdir);
   if (!d) return -1;
-  char price[32];
+  char price[32], name[100], dflt[40], p[768];
   read_price(srcdir, price, sizeof price);
-  int copied = 0, has_ps5 = 0, paks = 0;
+  snprintf(dflt, sizeof dflt, "Mod %s", id);
+  snprintf(p, sizeof p, "%s/name.txt", srcdir);
+  read_line(p, name, sizeof name, dflt);
+  REP("\n[%s] %s  (Preis: %s)\n", id, name, price);
+
+  int copied = 0, has_ps5 = 0, paks = 0, texpaks = 0, made = 0;
   struct dirent *e;
   while ((e = readdir(d))) {
-    if (!ends_with(e->d_name, ".pak") || skip_pak(e->d_name)) continue;
+    if (!ends_with(e->d_name, ".pak")) continue;
+    if (skip_pak(e->d_name)) { REP("  - %s  uebersprungen (pc/xbox/initial.pak)\n", e->d_name); continue; }
     char s[768], t[768], tagp[768], want[64], have[64];
     snprintf(s, sizeof s, "%s/%s", srcdir, e->d_name);
     snprintf(t, sizeof t, "%s/%s", dstdir, e->d_name);
     if (!is_file(s)) continue;
     paks++;
     if (is_ps5_pak(e->d_name)) has_ps5 = 1;
+    /* Zielordner erst anlegen, wenn wirklich etwas einzuspielen ist */
+    if (!made) { if (mkdirs(dstdir)) { closedir(d); return -1; } made = 1; }
     if (is_texture_pak(e->d_name)) {
-      if (fsize(s) == fsize(t)) continue;
-      if (copy_file(s, t)) { closedir(d); return -1; }
+      texpaks++;
+      if (fsize(s) == fsize(t)) { REP("  = %s  unveraendert (%lld Bytes)\n", e->d_name, fsize(s)); continue; }
+      if (copy_file(s, t)) { REP("  ! %s  KOPIEREN FEHLGESCHLAGEN\n", e->d_name); closedir(d); return -1; }
+      REP("  + %s  Textur kopiert (%lld Bytes)\n", e->d_name, fsize(s));
       copied++;
       continue;
     }
     snprintf(tagp, sizeof tagp, "%s/%s_%s.tag", g_tags, id, e->d_name);
     snprintf(want, sizeof want, "%s;%lld", price, fsize(s));
     read_line(tagp, have, sizeof have, "");
-    if (!strcmp(want, have) && is_file(t)) continue;
+    if (!strcmp(want, have) && is_file(t)) { REP("  = %s  unveraendert (Preis %s)\n", e->d_name, price); continue; }
     int rc = strcmp(price, "orig") ? patch_pak(s, t, price) : copy_file(s, t);
-    if (rc) { closedir(d); return -1; }
+    if (rc) { REP("  ! %s  KOPIEREN/PREIS-PATCH FEHLGESCHLAGEN\n", e->d_name); closedir(d); return -1; }
     write_text(tagp, want);
+    REP("  + %s  kopiert (%lld Bytes, Preis %s)\n", e->d_name, fsize(s), price);
     copied++;
   }
   closedir(d);
-  if (!paks) return 0;
-  if (!has_ps5) (*no_ps5)++;
+  if (!paks) { REP("  ! Keine einspielbaren .pak-Dateien in der Garage - Mod wird NICHT eingespielt.\n"); return 0; }
+  if (!has_ps5) { (*no_ps5)++; REP("  ! Keine PS5-Texturen (playstation_5.pak) vorhanden.\n"); }
+  if (paks == texpaks) REP("  ! Hinweis: nur Textur-Paks, kein weiteres Mod-Pak - der Truck selbst fehlt moeglicherweise.\n");
 
-  char name[100], dflt[40], json[512], p[768];
-  snprintf(dflt, sizeof dflt, "Mod %s", id);
-  snprintf(p, sizeof p, "%s/name.txt", srcdir);
-  read_line(p, name, sizeof name, dflt);
+  char json[512];
   snprintf(json, sizeof json,
            "{\"id\":%s,\"mod_id\":%s,\"status\":1,\"visible\":1,\"name\":\"%s\","
            "\"name_id\":\"mod-%s\",\"description_plain\":\"Offline mod.io pack\"}", id, id, name, id);
   snprintf(p, sizeof p, "%s/info.json", dstdir);
-  write_text(p, json);
+  if (write_text(p, json)) { REP("  ! info.json nicht schreibbar\n"); return -1; }
+  *valid = 1;
   return copied;
 }
 
@@ -586,7 +610,14 @@ static void sync_all(const char *download0, char *summary, size_t sn) {
   snprintf(mods, sizeof mods, "%s/mods", modio);
   if (mkdirs(mods)) { notify("Fehler: Mod-Ordner nicht anlegbar"); return; }
 
+  snprintf(p, sizeof p, "%s/last-sync.txt", g_base);
+  g_rep = fopen(p, "w");
+  time_t now_t = time(NULL);
+  REP("Abgleich: %s", ctime(&now_t));
+
   static char src_ids[MAX_MODS][16];
+  static char inst[MAX_MODS * 14 + 8];
+  inst[0] = 0;
   int nsrc = 0, copied = 0, errors = 0, no_ps5 = 0;
   for (int si = 0; si < 3; si++) {
     DIR *d = opendir(g_sources[si]);
@@ -598,10 +629,12 @@ static void sync_all(const char *download0, char *summary, size_t sn) {
       snprintf(s, sizeof s, "%s/%s", g_sources[si], e->d_name);
       snprintf(t, sizeof t, "%s/%s", mods, e->d_name);
       if (!is_dir(s)) continue;
-      int rc = sync_mod(s, t, e->d_name, &no_ps5);
+      int valid = 0;
+      int rc = sync_mod(s, t, e->d_name, &no_ps5, &valid);
       if (rc < 0) { errors++; continue; }
       copied += rc;
       snprintf(src_ids[nsrc++], 16, "%s", e->d_name);
+      if (valid) { size_t k = strlen(inst); snprintf(inst + k, sizeof inst - k, "|%s", e->d_name); }
     }
     closedir(d);
   }
@@ -618,6 +651,9 @@ static void sync_all(const char *download0, char *summary, size_t sn) {
       snprintf(p, sizeof p, "%s/%s", mods, e->d_name);
       if (!is_dir(p)) continue;
       if (mirror && !in_list(src_ids, nsrc, e->d_name)) { rm_tree(p); removed++; continue; }
+      /* nur Mods mit gueltiger info.json anmelden - leere Ordner erzeugen schwarze Geister-Kacheln */
+      snprintf(p, sizeof p, "%s/%s/info.json", mods, e->d_name);
+      if (!is_file(p)) { REP("\n[%s] im Spiel ohne info.json - wird nicht angemeldet\n", e->d_name); continue; }
       if (total >= MAX_MODS) continue;
       size_t a = strlen(subs), b = strlen(deps);
       snprintf(subs + a, sizeof subs - a, "%s%s", total ? "," : "", e->d_name);
@@ -630,15 +666,52 @@ static void sync_all(const char *download0, char *summary, size_t sn) {
   snprintf(prof, sizeof prof,
            "{\"Saves\":[{\"modio\":{\"authenticated\":true,\"subscriptions\":[%s],\"dependencies\":{%s}}}]}", subs, deps);
   snprintf(p, sizeof p, "%s/userprofile", modio);
-  if (write_text(p, prof)) errors++;
+  if (write_text(p, prof)) { errors++; REP("\n! userprofile nicht schreibbar\n"); }
+  REP("\nuserprofile: %s\n", prof);
+
+  /* merken, was zuletzt wirklich eingespielt wurde (die Oberflaeche liest das auch bei beendetem Spiel) */
+  snprintf(p, sizeof p, "%s/installed.txt", g_base);
+  write_text(p, inst);
 
   char msg[256];
   int k = snprintf(msg, sizeof msg, "%d Mod(s) bereit, %d Datei(en) aktualisiert", total, copied);
   if (removed) k += snprintf(msg + k, sizeof msg - k, ", %d entfernt", removed);
   if (no_ps5)  k += snprintf(msg + k, sizeof msg - k, ", %d ohne PS5-Texturen", no_ps5);
   if (errors)  k += snprintf(msg + k, sizeof msg - k, ", %d Fehler", errors);
+  REP("\nErgebnis: %s\n", msg);
+  if (g_rep) { fclose(g_rep); g_rep = NULL; }
   notify("%s", msg);
   if (summary) snprintf(summary, sn, "%s", msg);
+}
+
+/* Diagnose: Verzeichnisbaum des Spiel-Mod-Ordners (zeigt u.a. ob/wo das Spiel Vorschaubilder cached) */
+static void dump_walk(FILE *f, const char *dir, int depth, int *cnt) {
+  if (depth > 5 || *cnt > 800) return;
+  DIR *d = opendir(dir);
+  if (!d) return;
+  struct dirent *e;
+  while ((e = readdir(d))) {
+    if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+    char p[1024];
+    snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+    struct stat st;
+    if (stat(p, &st)) continue;
+    fprintf(f, "%*s%s%s  %lld\n", depth * 2, "", e->d_name, S_ISDIR(st.st_mode) ? "/" : "", (long long)st.st_size);
+    (*cnt)++;
+    if (S_ISDIR(st.st_mode)) dump_walk(f, p, depth + 1, cnt);
+  }
+  closedir(d);
+}
+static void dump_tree(void) {
+  char root[640], p[640];
+  snprintf(root, sizeof root, "%s/Mods", g_download0);
+  snprintf(p, sizeof p, "%s/diag-tree.txt", g_base);
+  FILE *f = fopen(p, "w");
+  if (!f) return;
+  int cnt = 0;
+  fprintf(f, "Mod-Ordner des Spiels (%s):\n", root);
+  dump_walk(f, root, 0, &cnt);
+  fclose(f);
 }
 
 /* ------------------------------------------------------------ Kill-Switch */
@@ -669,10 +742,69 @@ static int if_has_addr(const char *name) {
   freeifaddrs(ifa);
   return found;
 }
+/* Beim Abschalten loescht der Kernel die Standard-Route. Ohne sie geht nach dem
+ * Wieder-Einschalten nichts ausser dem eigenen Teilnetz - deshalb merken wir uns
+ * das Gateway und tragen es danach selbst wieder ein. */
+static struct in_addr g_gw;
+static int g_has_gw;
+
+#define RT_ALIGN(sa) ((sa)->sa_len ? (1 + (((sa)->sa_len - 1) | (sizeof(long) - 1))) : sizeof(long))
+
+static int find_default_gw(struct in_addr *out) {
+  int mib[6] = { CTL_NET, PF_ROUTE, 0, AF_INET, NET_RT_FLAGS, RTF_GATEWAY };
+  size_t len = 0;
+  if (sysctl(mib, 6, NULL, &len, NULL, 0) < 0 || !len) return -1;
+  char *buf = malloc(len);
+  if (!buf) return -1;
+  if (sysctl(mib, 6, buf, &len, NULL, 0) < 0) { free(buf); return -1; }
+  int found = -1;
+  for (char *p = buf; p + sizeof(struct rt_msghdr) <= buf + len && found < 0; ) {
+    struct rt_msghdr *rtm = (struct rt_msghdr *)p;
+    if (rtm->rtm_msglen < sizeof *rtm) break;
+    struct sockaddr *rti[RTAX_MAX], *sa = (struct sockaddr *)(rtm + 1);
+    memset(rti, 0, sizeof rti);
+    for (int k = 0; k < RTAX_MAX; k++)
+      if (rtm->rtm_addrs & (1 << k)) { rti[k] = sa; sa = (struct sockaddr *)((char *)sa + RT_ALIGN(sa)); }
+    struct sockaddr_in *dst = (struct sockaddr_in *)rti[RTAX_DST];
+    struct sockaddr_in *gw  = (struct sockaddr_in *)rti[RTAX_GATEWAY];
+    struct sockaddr_in *msk = (struct sockaddr_in *)rti[RTAX_NETMASK];
+    if (dst && gw && dst->sin_family == AF_INET && gw->sin_family == AF_INET &&
+        dst->sin_addr.s_addr == 0 && (!msk || msk->sin_len <= 8 || msk->sin_addr.s_addr == 0)) {
+      *out = gw->sin_addr;
+      found = 0;
+    }
+    p += rtm->rtm_msglen;
+  }
+  free(buf);
+  return found;
+}
+
+static int route_add_default(struct in_addr gw) {
+  int s = socket(PF_ROUTE, SOCK_RAW, AF_INET);
+  if (s < 0) return -1;
+  struct { struct rt_msghdr h; struct sockaddr_in dst, gw, mask; } m;
+  memset(&m, 0, sizeof m);
+  m.h.rtm_msglen = sizeof m;
+  m.h.rtm_version = RTM_VERSION;
+  m.h.rtm_type = RTM_ADD;
+  m.h.rtm_flags = RTF_UP | RTF_GATEWAY | RTF_STATIC;
+  m.h.rtm_addrs = RTA_DST | RTA_GATEWAY | RTA_NETMASK;
+  m.h.rtm_pid = getpid();
+  m.h.rtm_seq = 1;
+  m.dst.sin_len = m.gw.sin_len = m.mask.sin_len = sizeof(struct sockaddr_in);
+  m.dst.sin_family = m.gw.sin_family = m.mask.sin_family = AF_INET;
+  m.gw.sin_addr = gw;
+  ssize_t rc = write(s, &m, sizeof m);
+  int err = errno;
+  close(s);
+  return (rc == (ssize_t)sizeof m || err == EEXIST) ? 0 : -1;   /* EEXIST: ist schon da */
+}
+
 static void net_down(void) {
   struct ifaddrs *ifa, *i;
   if (g_ndown || getifaddrs(&ifa)) return;
-  /* erst merken (Name + IPv4-Adresse), dann abschalten */
+  g_has_gw = !find_default_gw(&g_gw);
+  /* erst merken (Name + IPv4-Adresse + Gateway), dann abschalten */
   for (i = ifa; i; i = i->ifa_next) {
     if (!i->ifa_name || (i->ifa_flags & IFF_LOOPBACK) || !(i->ifa_flags & IFF_UP)) continue;
     int k;
@@ -712,9 +844,17 @@ static void net_up(void) {
     if (!rc && if_has_addr(g_down[k].name)) restored++; else missing++;
   }
   g_ndown = 0;
+  int gw_ok = 0;
+  if (g_has_gw && !missing) {
+    for (int t = 0; t < 6 && !gw_ok; t++) {
+      if (!route_add_default(g_gw)) gw_ok = 1; else sleep(1);
+    }
+  }
   if (missing) notify("Netzwerk an, aber ohne IP-Adresse. Bitte in den PS5-Netzwerkeinstellungen neu verbinden.");
-  else if (restored) notify("Netzwerk wieder an (IP-Adresse wiederhergestellt)");
+  else if (g_has_gw && !gw_ok) notify("Netzwerk an, aber das Gateway liess sich nicht wiederherstellen. Bitte in den PS5-Netzwerkeinstellungen neu verbinden.");
+  else if (gw_ok) notify("Netzwerk wieder an (IP-Adresse und Gateway wiederhergestellt)");
   else notify("Netzwerk wieder an");
+  g_has_gw = 0;
 }
 #else
 static void net_down(void) { notify("(Kill-Switch nur auf der PS5)"); }
@@ -839,6 +979,16 @@ static void clean_name(const char *in, char *out, size_t n) {
   out[j] = 0;
 }
 
+static char g_inst[MAX_MODS * 14 + 8];   /* IDs, die beim letzten Spielstart eingespielt wurden: "|123|456" */
+static int was_installed(const char *id) {
+  char key[20];
+  snprintf(key, sizeof key, "|%s", id);
+  size_t n = strlen(key);
+  for (const char *q = g_inst; (q = strstr(q, key)); q++)
+    if (q[n] == 0 || q[n] == '|') return 1;
+  return 0;
+}
+
 static void state_mod(sb_t *b, const char *id, const char *dir, int source, int *first) {
   char name[100], price[32], dflt[40], p[1024];
   snprintf(dflt, sizeof dflt, "Mod %s", id);
@@ -867,7 +1017,7 @@ static void state_mod(sb_t *b, const char *id, const char *dir, int source, int 
   sb_addf(b, "%s{\"id\":\"%s\",\"name\":", *first ? "" : ",", id);
   sb_json(b, source ? name : "(nur im Spiel)");
   sb_addf(b, ",\"size\":%lld,\"ps5\":%s,\"installed\":%s,\"source\":%s,\"price\":\"%s\",\"files\":%s}",
-          total, ps5 ? "true" : "false", is_dir(p) ? "true" : "false",
+          total, ps5 ? "true" : "false", (is_dir(p) || was_installed(id)) ? "true" : "false",
           source ? "true" : "false", price, f.p);
   free(f.p);
   *first = 0;
@@ -881,8 +1031,16 @@ static void api_state(int fd) {
   snprintf(p, sizeof p, "%s/killswitch", g_base);
   int ks = is_file(p);
   snprintf(p, sizeof p, "%s/mirror", g_base);
-  sb_addf(&b, "{\"version\":\"" VERSION "\",\"running\":%s,\"killswitch\":%s,\"mirror\":%s,\"mods\":[",
-          is_dir(g_download0) ? "true" : "false", ks ? "true" : "false", is_file(p) ? "true" : "false");
+  int mi = is_file(p);
+  snprintf(p, sizeof p, "%s/installed.txt", g_base);
+  g_inst[0] = 0;
+  FILE *ff = fopen(p, "rb");
+  if (ff) { size_t kn = fread(g_inst, 1, sizeof g_inst - 1, ff); g_inst[kn] = 0; fclose(ff); }
+  snprintf(p, sizeof p, "%s/last-sync.txt", g_base);
+  struct stat rs;
+  long long synced = stat(p, &rs) == 0 ? (long long)rs.st_mtime : 0;
+  sb_addf(&b, "{\"version\":\"" VERSION "\",\"running\":%s,\"killswitch\":%s,\"mirror\":%s,\"sync\":%lld,\"mods\":[",
+          is_dir(g_download0) ? "true" : "false", ks ? "true" : "false", mi ? "true" : "false", synced);
   for (int si = 0; si <= 3; si++) {
     char root[700];
     if (si < 3) snprintf(root, sizeof root, "%s", g_sources[si]);
@@ -998,6 +1156,17 @@ static void handle(int fd) {
 
   if (!strcmp(path, "/") && !post) { reply(fd, 200, "text/html; charset=utf-8", ui_html, ui_html_len); return; }
   if (!strcmp(path, "/api/state")) { pthread_mutex_lock(&g_lock); api_state(fd); pthread_mutex_unlock(&g_lock); return; }
+  if (!strcmp(path, "/api/report") && !post) {   /* nur lesen - darf per GET */
+    char rp[400];
+    snprintf(rp, sizeof rp, "%s/last-sync.txt", g_base);
+    FILE *rf = fopen(rp, "rb");
+    if (!rf) { reply_text(fd, 200, "Noch kein Abgleich. Das Protokoll entsteht beim naechsten Start von SnowRunner."); return; }
+    static char rb[16384];
+    size_t rn = fread(rb, 1, sizeof rb - 1, rf);
+    fclose(rf);
+    reply(fd, 200, "text/plain; charset=utf-8", rb, rn);
+    return;
+  }
   if (!post) { reply_text(fd, 404, "nicht gefunden"); return; }
   if (!strcmp(path, "/api/upload")) { api_upload(fd, q, body, have, clen); return; }
 
@@ -1059,6 +1228,9 @@ static void handle(int fd) {
     }
     if (qget(q, "mirror", v, sizeof v)) touch_or_rm("mirror", v[0] == '1');
     reply_text(fd, 200, "Gespeichert.");
+  } else if (!strcmp(path, "/api/quit")) {
+    reply_text(fd, 200, "SchneekettenMOD wird beendet. Das Netzwerk wird dabei wieder eingeschaltet.");
+    g_quit = 1;
   } else if (!strcmp(path, "/api/sync")) {
     if (running) { sync_all(g_download0, msg, sizeof msg); reply_text(fd, 200, msg); }
     else reply_text(fd, 200, "SnowRunner laeuft nicht - die Mods werden beim naechsten Start installiert.");
@@ -1128,19 +1300,34 @@ int main(void) {
   pthread_create(&th, NULL, http_thread, (void *)(long)srv);
   notify("v" VERSION " gestartet. Oberflaeche: http://<PS5-IP>:%d", port);
 
+  /* Laeuft weiter, bis der Beenden-Knopf (oder SIGTERM) kommt. SIGHUP (z. B. Ende einer Sitzung) ignorieren. */
+  signal(SIGHUP, SIG_IGN);
+  signal(SIGTERM, on_term);
+  signal(SIGINT, on_term);
+
   int running = 0;
-  for (;;) {
+  time_t last_dump = 0;
+  while (!g_quit) {
     pthread_mutex_lock(&g_lock);
     int now = is_dir(g_download0);
     if (now && !running) {
       snprintf(p, sizeof p, "%s/killswitch", g_base);
       if (is_file(p)) net_down();
       sync_all(g_download0, NULL, 0);
+      last_dump = time(NULL) - 10;   /* erster Diagnose-Baum ca. 10 s nach dem Start */
     } else if (!now && running) net_up();
     running = now;
     pthread_mutex_unlock(&g_lock);
+    if (running && time(NULL) - last_dump >= 20) { dump_tree(); last_dump = time(NULL); }
     if (getenv("SCHNEEKETTENMOD_ONCE")) break;
-    sleep(2);
+    for (int i = 0; i < 20 && !g_quit; i++) usleep(100000);
   }
+
+  /* Beenden: Netzwerk nie abgeschaltet zuruecklassen */
+  pthread_mutex_lock(&g_lock);
+  net_up();
+  pthread_mutex_unlock(&g_lock);
+  notify("SchneekettenMOD beendet.");
+  usleep(500000);   /* Antwort des Beenden-Knopfs noch ausliefern */
   return 0;
 }

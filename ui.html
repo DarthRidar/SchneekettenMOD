@@ -39,6 +39,7 @@ input[type=text]{font:inherit;color:var(--txt);background:#081229;border:1px sol
 .t-ok{color:var(--ok);border-color:#1d6b4b}.t-warn{color:var(--warn);border-color:#7a5520}.t-bad{color:var(--bad);border-color:#7a2a33}.t-dim{color:var(--dim);border-color:var(--line)}.t-ice{color:var(--ice);border-color:#2f6fd0}
 .grow{flex:1;min-width:0}
 ol{margin:0;padding-left:20px;color:var(--dim);font-size:14px}
+pre{white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,monospace;color:var(--dim);background:#081229;border:1px solid var(--line);border-radius:10px;padding:12px;max-height:340px;overflow:auto;margin:0}
 </style></head><body><main>
 <header>
 <svg viewBox="0 0 100 100" aria-hidden="true">
@@ -76,8 +77,12 @@ ol{margin:0;padding-left:20px;color:var(--dim);font-size:14px}
 
 <div class="card"><h2>Einstellungen</h2><div class="row">
 <button id="ks"></button><button id="mi"></button></div>
-<div class="sub" style="margin-top:10px">Kill-Switch (experimentell, Standard AUS): trennt das Netzwerk, solange SnowRunner läuft. Bei AUS vor dem Mod-Browser das LAN-Kabel ziehen.
+<div class="sub" style="margin-top:10px">Kill-Switch (experimentell, Standard AUS): trennt das Netzwerk, solange SnowRunner läuft – diese Oberfläche ist dann nicht erreichbar. Nach dem Spiel schaltet sich das Netzwerk samt Gateway von selbst wieder ein. Bei AUS vor dem Mod-Browser das LAN-Kabel ziehen.
 Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div></div>
+
+<div class="card"><h2>Letzter Spielstart</h2><div class="sub" style="margin-bottom:10px">Was beim Start von SnowRunner eingespielt wurde (Protokoll in <b>/data/SchneekettenMOD/last-sync.txt</b>, Diagnose in <b>diag-tree.txt</b>).</div><pre id="rep">lade…</pre></div>
+
+<div class="card"><h2>Beenden</h2><div class="row"><button class="del" id="quit">SchneekettenMOD beenden</button><span class="sub" style="flex:1;min-width:0">SchneekettenMOD läuft sonst dauerhaft im Hintergrund – auch wenn SnowRunner beendet wird. Beim Beenden wird das Netzwerk wieder eingeschaltet.</span></div></div>
 
 <div class="card"><h2>So geht's</h2><ol>
 <li>Mod-ZIP von mod.io auf einen USB-Stick legen (Hauptordner oder <b>SchneekettenMOD/</b>) – oder am PC hier hochladen.</li>
@@ -90,7 +95,7 @@ const $=id=>document.getElementById(id);
 const hs=n=>n>1073741824?(n/1073741824).toFixed(2)+' GB':n>1048576?(n/1048576).toFixed(1)+' MB':Math.ceil(n/1024)+' KB';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const REPO='DarthRidar/SchneekettenMOD';
-let S=null,updChecked=false,last='',picked=[],src=null,open=null,armed=null;
+let S=null,updChecked=false,lastSync=-1,last='',picked=[],src=null,open=null,armed=null;
 const P={new:{mode:'orig',pct:10,fix:1000}};
 //ZIP-BEGIN
 async function zipEntries(file){
@@ -196,7 +201,8 @@ async function add(){
 }
 function render(){
   $('ver').textContent='v'+S.version;$('pill').className='pill'+(S.running?' on':'');
-  $('pill').lastElementChild.textContent=S.running?'SnowRunner läuft':'SnowRunner aus';
+  $('pill').lastElementChild.textContent=S.running?'SnowRunner läuft':'Bereit';
+  if(S.sync!==lastSync){lastSync=S.sync;fetch('/api/report').then(r=>r.text()).then(t=>{$('rep').textContent=t}).catch(()=>{});}
   $('ks').textContent='Kill-Switch: '+(S.killswitch?'AN':'AUS');$('ks').className=S.killswitch?'sel':'';
   $('mi').textContent='Spiegeln: '+(S.mirror?'AN':'AUS');$('mi').className=S.mirror?'sel':'';
   const j=JSON.stringify(S);if(j===last)return;last=j;
@@ -207,7 +213,7 @@ function render(){
   $('mods').innerHTML=S.mods.map(m=>`<div class="mod"><div class="row"><div class="grow"><div class="n">${esc(m.name)}</div>
 <div class="m">ID ${m.id} · ${hs(m.size)} · ${m.files.map(esc).join(', ')}</div>
 ${m.ps5?'<span class="tag t-ok">PS5-Texturen</span>':'<span class="tag t-bad">ohne PS5-Texturen</span>'}
-${m.installed?'<span class="tag t-ok">im Spiel installiert</span>':S.running?'<span class="tag t-warn">noch nicht installiert</span>':'<span class="tag t-dim">wartet auf Spielstart</span>'}
+${m.installed?'<span class="tag t-ok">zuletzt eingespielt</span>':S.running?'<span class="tag t-warn">noch nicht installiert</span>':'<span class="tag t-dim">wird beim Spielstart eingespielt</span>'}
 ${m.source?`<span class="tag t-ice">${priceLabel(m.price)}</span>`:'<span class="tag t-dim">nur im Spiel</span>'}</div>
 ${m.source?`<button onclick="togglePrice('${m.id}','${m.price}')">Preis</button>`:''}<button class="del" onclick="del('${m.id}',this)">Löschen</button></div>
 ${open===m.id?`<div id="p_${m.id}" style="margin-top:12px"></div>`:''}</div>`).join('');
@@ -239,9 +245,15 @@ if(typeof document!=='undefined'&&$('mid')){
 $('ks').onclick=()=>post('/api/set?killswitch='+(S.killswitch?0:1));
 $('mi').onclick=()=>post('/api/set?mirror='+(S.mirror?0:1));
 $('sync').onclick=()=>post('/api/sync');
+$('quit').onclick=async()=>{const b=$('quit');
+  if(armed!=='quit'){armed='quit';b.textContent='Wirklich beenden?';setTimeout(()=>{if(armed==='quit'){armed=null;b.textContent='SchneekettenMOD beenden'}},5000);return}
+  armed=null;clearInterval(window.poll);
+  try{await fetch('/api/quit',{method:'POST'});}catch(e){}
+  b.disabled=true;b.textContent='Beendet';$('pill').className='pill';$('pill').lastElementChild.textContent='beendet';
+  say('SchneekettenMOD wurde beendet. Zum erneuten Start den Payload neu senden.');};
 $('go').onclick=add;$('file').onchange=e=>pickFiles([...e.target.files]);
 document.addEventListener('keydown',nav);
 document.addEventListener('dragover',e=>e.preventDefault());
 document.addEventListener('drop',e=>{e.preventDefault();pickFiles([...e.dataTransfer.files])});
-redraw('new');load();setInterval(load,4000);}
+redraw('new');load();window.poll=setInterval(load,4000);}
 </script></body></html>
