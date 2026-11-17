@@ -15,7 +15,9 @@
  *   inbox/ (ZIPs)     Mod-ZIPs zum Importieren (ebenso USB-Stick: / und /SchneekettenMOD/)
  *   mods/<ID>/       Garage: *.pak, name.txt, price.txt
  *   title.txt        andere Title-ID (Standard: PPSA04930)
- *   killswitch       vorhanden = Netzwerk aus, solange das Spiel laeuft (experimentell)
+ *   killswitch       Datei vorhanden = aktiv: Inhalt "1" Schnittstellen aus, "2" nur Standard-Route weg (experimentell)
+ *   events.log       Ereignisprotokoll (Start/Spielende/Netzwerk/Signale/Abbruch-Erkennung)
+ *   alive.txt        Lebenszeichen alle 10 s bzw. "sauber ..." nach regulaerem Ende
  *   mirror           vorhanden = im Spiel löschen, was nicht in der Garage ist
  *   last-sync.txt    Protokoll des letzten Abgleichs (pro Mod: kopiert / übersprungen / Warnungen)
  *   installed.txt    IDs, die beim letzten Spielstart wirklich eingespielt wurden
@@ -75,7 +77,42 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static volatile sig_atomic_t g_quit;   /* gesetzt durch "Beenden"-Knopf oder SIGTERM */
 static FILE *g_rep;                    /* Abgleich-Protokoll, nur waehrend sync_all offen */
 
-static void on_term(int sig) { (void)sig; g_quit = 1; }
+static volatile sig_atomic_t g_sig;    /* zuletzt empfangenes Signal (wird in der Hauptschleife protokolliert) */
+static int g_evfd = -1;                /* events.log, dauerhaft offen */
+static char g_alive[320];              /* alive.txt: Lebenszeichen + Marker fuer sauberes Ende */
+
+static void on_term(int sig) { g_sig = sig; g_quit = 1; }
+static void on_ignored(int sig) { g_sig = sig; }
+static void on_crash(int sig) {        /* nur async-signal-sichere Aufrufe */
+  static const char m[] = "ABSTURZ: SchneekettenMOD hat ein Absturz-Signal erhalten (Signalnummer folgt)\n";
+  if (g_evfd >= 0) {
+    char b[16]; int n = 0, v = sig;
+    char d[4]; int dn = 0;
+    do { d[dn++] = (char)('0' + v % 10); v /= 10; } while (v && dn < 4);
+    while (dn) b[n++] = d[--dn];
+    b[n++] = '\n';
+    if (write(g_evfd, m, sizeof m - 1) < 0) {}
+    if (write(g_evfd, b, n) < 0) {}
+  }
+  signal(sig, SIG_DFL);
+  raise(sig);
+}
+static void ev(const char *fmt, ...) {
+  char line[400], ts[32];
+  time_t t = time(NULL);
+  struct tm tmv;
+  localtime_r(&t, &tmv);
+  strftime(ts, sizeof ts, "%d.%m. %H:%M:%S", &tmv);
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(line, sizeof line, fmt, ap);
+  va_end(ap);
+  char out[460];
+  int n = snprintf(out, sizeof out, "%s  %s\n", ts, line);
+  if (g_evfd >= 0 && n > 0) { if (write(g_evfd, out, (size_t)n) < 0) {} }
+  printf("[SchneekettenMOD] %s\n", line);
+  fflush(stdout);
+}
 #define REP(...) do { if (g_rep) fprintf(g_rep, __VA_ARGS__); } while (0)
 
 
@@ -92,8 +129,7 @@ static void notify(const char *fmt, ...) {
   snprintf(req.message, sizeof req.message, APPNAME "\n%s", msg);
   sceKernelSendNotificationRequest(0, &req, sizeof req, 0);
 #endif
-  printf("[SchneekettenMOD] %s\n", msg);
-  fflush(stdout);
+  ev("%s", msg);
 }
 
 static int is_dir(const char *p)  { struct stat s; return stat(p, &s) == 0 && S_ISDIR(s.st_mode); }
@@ -590,9 +626,11 @@ static int sync_mod(const char *srcdir, const char *dstdir, const char *id, int 
   if (paks == texpaks) REP("  ! Hinweis: nur Textur-Paks, kein weiteres Mod-Pak - der Truck selbst fehlt moeglicherweise.\n");
 
   char json[512];
+  long long now_s = (long long)time(NULL);
   snprintf(json, sizeof json,
            "{\"id\":%s,\"mod_id\":%s,\"status\":1,\"visible\":1,\"name\":\"%s\","
-           "\"name_id\":\"mod-%s\",\"description_plain\":\"Offline mod.io pack\"}", id, id, name, id);
+           "\"name_id\":\"mod-%s\",\"description_plain\":\"Offline mod.io pack\","
+           "\"date_added\":%lld,\"date_updated\":%lld,\"date_live\":%lld}", id, id, name, id, now_s, now_s, now_s);
   snprintf(p, sizeof p, "%s/info.json", dstdir);
   if (write_text(p, json)) { REP("  ! info.json nicht schreibbar\n"); return -1; }
   *valid = 1;
@@ -779,14 +817,14 @@ static int find_default_gw(struct in_addr *out) {
   return found;
 }
 
-static int route_add_default(struct in_addr gw) {
+static int route_msg(int type, struct in_addr gw) {
   int s = socket(PF_ROUTE, SOCK_RAW, AF_INET);
   if (s < 0) return -1;
   struct { struct rt_msghdr h; struct sockaddr_in dst, gw, mask; } m;
   memset(&m, 0, sizeof m);
   m.h.rtm_msglen = sizeof m;
   m.h.rtm_version = RTM_VERSION;
-  m.h.rtm_type = RTM_ADD;
+  m.h.rtm_type = type;
   m.h.rtm_flags = RTF_UP | RTF_GATEWAY | RTF_STATIC;
   m.h.rtm_addrs = RTA_DST | RTA_GATEWAY | RTA_NETMASK;
   m.h.rtm_pid = getpid();
@@ -797,11 +835,26 @@ static int route_add_default(struct in_addr gw) {
   ssize_t rc = write(s, &m, sizeof m);
   int err = errno;
   close(s);
-  return (rc == (ssize_t)sizeof m || err == EEXIST) ? 0 : -1;   /* EEXIST: ist schon da */
+  /* EEXIST beim Hinzufuegen: ist schon da; ESRCH beim Loeschen: war schon weg */
+  return (rc == (ssize_t)sizeof m || (type == RTM_ADD && err == EEXIST) || (type == RTM_DELETE && err == ESRCH)) ? 0 : -(err ? err : 1);
 }
+static int route_add_default(struct in_addr gw) { return route_msg(RTM_ADD, gw); }
+static int route_del_default(struct in_addr gw) { return route_msg(RTM_DELETE, gw); }
 
-static void net_down(void) {
+static int g_mode;   /* 1 = Schnittstellen abschalten, 2 = nur Standard-Route entfernen */
+
+static void net_down(int mode) {
   struct ifaddrs *ifa, *i;
+  if (g_mode) return;                      /* schon abgeschaltet */
+  if (mode == 2) {                         /* Route-Modus: Schnittstellen bleiben an, nur die Standard-Route faellt weg */
+    g_has_gw = !find_default_gw(&g_gw);
+    if (!g_has_gw) { notify("Kill-Switch (Route): keine Standard-Route gefunden"); return; }
+    int rc = route_del_default(g_gw);
+    if (rc) { notify("Kill-Switch (Route): Route liess sich nicht entfernen (Fehler %d)", -rc); g_has_gw = 0; return; }
+    g_mode = 2;
+    notify("Kill-Switch aktiv (Route): kein Internet, das Heimnetz bleibt erreichbar");
+    return;
+  }
   if (g_ndown || getifaddrs(&ifa)) return;
   g_has_gw = !find_default_gw(&g_gw);
   /* erst merken (Name + IPv4-Adresse + Gateway), dann abschalten */
@@ -825,9 +878,19 @@ static void net_down(void) {
   int ok = 0;
   for (int k = 0; k < g_ndown; k++) if (!if_set(g_down[k].name, 0)) ok++;
   notify(ok ? "Kill-Switch aktiv: Netzwerk aus" : "Kill-Switch: Netzwerk liess sich nicht abschalten");
-  if (!ok) g_ndown = 0;
+  if (!ok) g_ndown = 0; else g_mode = 1;
 }
 static void net_up(void) {
+  if (g_mode == 2) {                       /* nur die Route wieder eintragen */
+    int rc = -1;
+    for (int t = 0; t < 10 && rc; t++) { rc = route_add_default(g_gw); if (rc) sleep(1); }
+    struct in_addr chk;
+    int have = !find_default_gw(&chk);
+    ev("Route wiederherstellen: %s (Eintrag %s)", rc ? "FEHLER" : "ok", have ? "vorhanden" : "FEHLT");
+    notify(rc ? "Internet wieder an: Route liess sich nicht wiederherstellen (Fehler %d)" : "Internet wieder an (Route wiederhergestellt)", -rc);
+    g_mode = 0; g_has_gw = 0;
+    return;
+  }
   if (!g_ndown) return;
   for (int k = 0; k < g_ndown; k++) if_set(g_down[k].name, 1);
   sleep(4);
@@ -855,11 +918,21 @@ static void net_up(void) {
   else if (gw_ok) notify("Netzwerk wieder an (IP-Adresse und Gateway wiederhergestellt)");
   else notify("Netzwerk wieder an");
   g_has_gw = 0;
+  g_mode = 0;
 }
 #else
-static void net_down(void) { notify("(Kill-Switch nur auf der PS5)"); }
+static void net_down(int mode) { (void)mode; notify("(Kill-Switch nur auf der PS5)"); }
 static void net_up(void) {}
 #endif
+
+/* killswitch-Datei: leer/"1" = Schnittstellen aus, "2" = nur Route. Rueckgabe 0 = aus. */
+static int ks_mode(void) {
+  char p[400], v[8];
+  snprintf(p, sizeof p, "%s/killswitch", g_base);
+  if (!is_file(p)) return 0;
+  read_line(p, v, sizeof v, "1");
+  return v[0] == '2' ? 2 : 1;
+}
 
 /* ------------------------------------------------------------ Import aus ZIP */
 static int import_zip(const char *zippath, const char *id, char *msg, size_t mn) {
@@ -1028,8 +1101,7 @@ static void api_state(int fd) {
   int nseen = 0, first = 1;
   char p[1024];
   sb_t b = { 0 };
-  snprintf(p, sizeof p, "%s/killswitch", g_base);
-  int ks = is_file(p);
+  int ks = ks_mode();
   snprintf(p, sizeof p, "%s/mirror", g_base);
   int mi = is_file(p);
   snprintf(p, sizeof p, "%s/installed.txt", g_base);
@@ -1039,8 +1111,8 @@ static void api_state(int fd) {
   snprintf(p, sizeof p, "%s/last-sync.txt", g_base);
   struct stat rs;
   long long synced = stat(p, &rs) == 0 ? (long long)rs.st_mtime : 0;
-  sb_addf(&b, "{\"version\":\"" VERSION "\",\"running\":%s,\"killswitch\":%s,\"mirror\":%s,\"sync\":%lld,\"mods\":[",
-          is_dir(g_download0) ? "true" : "false", ks ? "true" : "false", mi ? "true" : "false", synced);
+  sb_addf(&b, "{\"version\":\"" VERSION "\",\"running\":%s,\"killswitch\":%d,\"mirror\":%s,\"sync\":%lld,\"mods\":[",
+          is_dir(g_download0) ? "true" : "false", ks, mi ? "true" : "false", synced);
   for (int si = 0; si <= 3; si++) {
     char root[700];
     if (si < 3) snprintf(root, sizeof root, "%s", g_sources[si]);
@@ -1156,6 +1228,21 @@ static void handle(int fd) {
 
   if (!strcmp(path, "/") && !post) { reply(fd, 200, "text/html; charset=utf-8", ui_html, ui_html_len); return; }
   if (!strcmp(path, "/api/state")) { pthread_mutex_lock(&g_lock); api_state(fd); pthread_mutex_unlock(&g_lock); return; }
+  if (!strcmp(path, "/api/events") && !post) {
+    char ep[400];
+    snprintf(ep, sizeof ep, "%s/events.log", g_base);
+    FILE *ef = fopen(ep, "rb");
+    if (!ef) { reply_text(fd, 200, "Noch keine Ereignisse."); return; }
+    static char eb[16384];
+    fseek(ef, 0, SEEK_END);
+    long esz = ftell(ef);
+    long eoff = esz > (long)sizeof eb - 1 ? esz - ((long)sizeof eb - 1) : 0;   /* nur das Ende */
+    fseek(ef, eoff, SEEK_SET);
+    size_t en = fread(eb, 1, sizeof eb - 1, ef);
+    fclose(ef);
+    reply(fd, 200, "text/plain; charset=utf-8", eb, en);
+    return;
+  }
   if (!strcmp(path, "/api/diag") && !post) {
     char dp[400];
     snprintf(dp, sizeof dp, "%s/diag-tree.txt", g_base);
@@ -1233,9 +1320,12 @@ static void handle(int fd) {
                "Aus der Garage geloescht. Im Spiel wird er entfernt, wenn 'Spiegeln' an ist.");
   } else if (!strcmp(path, "/api/set")) {
     if (qget(q, "killswitch", v, sizeof v)) {
-      touch_or_rm("killswitch", v[0] == '1');
+      char kp[512];
+      snprintf(kp, sizeof kp, "%s/killswitch", g_base);
+      if (v[0] == '1' || v[0] == '2') write_text(kp, v[0] == '2' ? "2" : "1"); else unlink(kp);
+      ev("Kill-Switch eingestellt: %s", v[0] == '2' ? "Route" : v[0] == '1' ? "Schnittstellen" : "aus");
       if (v[0] == '0') net_up();
-      else if (running) net_down();
+      else if (running) { net_up(); net_down(v[0] == '2' ? 2 : 1); }
     }
     if (qget(q, "mirror", v, sizeof v)) touch_or_rm("mirror", v[0] == '1');
     reply_text(fd, 200, "Gespeichert.");
@@ -1302,6 +1392,21 @@ int main(void) {
   if (srv < 0) { notify("Laeuft bereits. Oberflaeche: http://<PS5-IP>:%d", port); return 0; }
   mkdirs(g_src0); mkdirs(g_tags); mkdirs(g_inbox[0]);
 
+  /* Ereignisprotokoll: auf ca. 24 KB begrenzen (alte Haelfte verwerfen), dann anhaengen */
+  char evp[400];
+  snprintf(evp, sizeof evp, "%s/events.log", g_base);
+  if (fsize(evp) > 24000) { char old[420]; snprintf(old, sizeof old, "%s.alt", evp); unlink(old); rename(evp, old); }
+  g_evfd = open(evp, O_WRONLY | O_CREAT | O_APPEND, 0644);
+  snprintf(g_alive, sizeof g_alive, "%s/alive.txt", g_base);
+  {
+    char prev[64];
+    read_line(g_alive, prev, sizeof prev, "");
+    if (!prev[0]) ev("v" VERSION " erster Start");
+    else if (!strncmp(prev, "sauber", 6)) ev("v" VERSION " Start. Voriger Lauf: sauber beendet (%s)", prev + 6);
+    else ev("v" VERSION " Start. Voriger Lauf: ABGEBROCHEN, zuletzt aktiv %s", prev);
+  }
+  setsid();   /* eigene Sitzung: Signale an die Prozessgruppe des Spiels/Starters erreichen uns nicht */
+
   char title[32] = "PPSA04930", p[512];
   snprintf(p, sizeof p, "%s/title.txt", g_base);
   read_line(p, title, sizeof title, "PPSA04930");
@@ -1312,21 +1417,34 @@ int main(void) {
   notify("v" VERSION " gestartet. Oberflaeche: http://<PS5-IP>:%d", port);
 
   /* Laeuft weiter, bis der Beenden-Knopf (oder SIGTERM) kommt. SIGHUP (z. B. Ende einer Sitzung) ignorieren. */
-  signal(SIGHUP, SIG_IGN);
+  signal(SIGHUP, on_ignored);
   signal(SIGTERM, on_term);
   signal(SIGINT, on_term);
+  signal(SIGSEGV, on_crash);
+  signal(SIGBUS, on_crash);
+  signal(SIGILL, on_crash);
+  signal(SIGFPE, on_crash);
+  signal(SIGABRT, on_crash);
 
   int running = 0;
-  time_t last_dump = 0;
+  time_t last_dump = 0, last_alive = 0;
   while (!g_quit) {
+    if (g_sig) { int sg = g_sig; g_sig = 0; ev("Signal %d empfangen%s", sg, (sg == SIGHUP) ? " (ignoriert)" : ""); }
+    if (time(NULL) - last_alive >= 10) {
+      char tb[32]; struct tm tmv; time_t tn = time(NULL);
+      localtime_r(&tn, &tmv);
+      strftime(tb, sizeof tb, "%d.%m. %H:%M:%S", &tmv);
+      write_text(g_alive, tb);
+      last_alive = tn;
+    }
     pthread_mutex_lock(&g_lock);
     int now = is_dir(g_download0);
     if (now && !running) {
-      snprintf(p, sizeof p, "%s/killswitch", g_base);
-      if (is_file(p)) net_down();
+      ev("SnowRunner gestartet (Kill-Switch: %s)", ks_mode() == 2 ? "Route" : ks_mode() == 1 ? "Schnittstellen" : "aus");
+      if (ks_mode()) net_down(ks_mode());
       sync_all(g_download0, NULL, 0);
       last_dump = time(NULL) - 10;   /* erster Diagnose-Baum ca. 10 s nach dem Start */
-    } else if (!now && running) net_up();
+    } else if (!now && running) { ev("SnowRunner beendet"); net_up(); }
     running = now;
     pthread_mutex_unlock(&g_lock);
     if (running && time(NULL) - last_dump >= 20) { dump_tree(); last_dump = time(NULL); }
@@ -1339,6 +1457,10 @@ int main(void) {
   net_up();
   pthread_mutex_unlock(&g_lock);
   notify("SchneekettenMOD beendet.");
+  { char tb[40], line[48]; struct tm tmv; time_t tn = time(NULL);
+    localtime_r(&tn, &tmv); strftime(tb, sizeof tb, "%d.%m. %H:%M:%S", &tmv);
+    snprintf(line, sizeof line, "sauber %s", tb);
+    write_text(g_alive, line); }
   usleep(500000);   /* Antwort des Beenden-Knopfs noch ausliefern */
   return 0;
 }

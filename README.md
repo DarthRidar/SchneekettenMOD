@@ -17,7 +17,7 @@ mit eingebauter Weboberfläche auf Port **9478**.
 - Warnt bei Mods ohne PS5-Texturen (`playstation_5.pak`) – die erscheinen im Spiel schwarz
 - Android-App (`android/`), die die Oberfläche am Handy öffnet
 - Update-Hinweis in der Oberfläche (vergleicht mit der Datei `VERSION` in diesem Repository)
-- Experimenteller Kill-Switch (Standard: aus). Nach dem Spiel werden Schnittstelle, IP-Adresse und Standard-Gateway automatisch wiederhergestellt
+- Experimenteller Kill-Switch (Standard: aus): „Nur Internet aus“ (Standard-Route entfernen, Heimnetz bleibt erreichbar) oder „Netzwerk aus“ (Schnittstellen abschalten). Nach dem Spiel wird alles automatisch wiederhergestellt
 - Läuft dauerhaft im Hintergrund, bis in der Oberfläche **Beenden** gedrückt wird (beim Beenden wird das Netzwerk wieder eingeschaltet)
 - Protokoll des letzten Spielstarts in der Oberfläche (`/data/SchneekettenMOD/last-sync.txt`): pro Mod kopiert / übersprungen / Warnungen
 - Diagnose: `/data/SchneekettenMOD/diag-tree.txt` zeigt den Mod-Ordner des Spiels, solange es läuft
