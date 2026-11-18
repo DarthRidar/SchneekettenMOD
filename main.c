@@ -1132,6 +1132,10 @@ static void net_down(int mode) { (void)mode; notify("(Kill-Switch nur auf der PS
 static void net_up(void) {}
 static int g_mode;
 static int g_upd_on;
+typedef struct { int n; } blockset_t;
+static blockset_t g_game_set;
+static const char *const g_modio_hosts[] = { 0 };
+static int block_refresh(blockset_t *bs, const char *const *b, int e) { (void)bs; (void)b; (void)e; return 0; }
 static void upd_on(void) { g_upd_on = 1; notify("(Update-Schutz nur auf der PS5)"); }
 static void upd_off(int notice) { (void)notice; g_upd_on = 0; }
 #endif
@@ -1565,9 +1569,7 @@ static void handle(int fd) {
     if (qget(q, "updateblock", v, sizeof v)) {
       touch_or_rm("updateblock", v[0] == '1');
       ev("Update-Schutz eingestellt: %s", v[0] == '1' ? "an" : "aus");
-      pthread_mutex_lock(&g_lock);
       if (v[0] == '1') upd_on(); else upd_off(1);
-      pthread_mutex_unlock(&g_lock);
     }
     if (qget(q, "mirror", v, sizeof v)) touch_or_rm("mirror", v[0] == '1');
     reply_text(fd, 200, "Gespeichert.");
