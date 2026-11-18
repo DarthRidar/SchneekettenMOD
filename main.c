@@ -966,11 +966,11 @@ static const char *const g_grp_cdn[]  = { "image.modcdn.io", "thumb.modcdn.io", 
 static const char *const g_grp_dns[]  = { "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112", "94.140.14.14", "94.140.15.15", "208.67.222.222", "208.67.220.220", NULL };
 
 /* Test-Schalter fuer den Mod-Browser-Modus (Datei mmflags, Buchstaben): c = Cloudflare-Bereiche, d = oeffentliche DNS-Server,
- * a = mod.io-API-Hosts, i = Bild-/Download-Server. Standard: alle an. */
+ * a = mod.io-API-Hosts, i = Bild-/Download-Server. Standard: d + i (getestet: Bilder sichtbar, Mod-Browser bleibt offen). */
 static int mm_has(char f) {
   char p[400], v[16];
   snprintf(p, sizeof p, "%s/mmflags", g_base);
-  read_line(p, v, sizeof v, "cdai");
+  read_line(p, v, sizeof v, "di");
   return strchr(v, f) != NULL;
 }
 static const char *const *allow_list(void) {
@@ -1438,7 +1438,7 @@ static void api_state(int fd) {
   char p[1024];
   sb_t b = { 0 };
   int ks = ks_mode();
-  char mmf[16]; { char mp[400]; snprintf(mp, sizeof mp, "%s/mmflags", g_base); read_line(mp, mmf, sizeof mmf, "cdai"); if (!strcmp(mmf, "-")) mmf[0] = 0; }
+  char mmf[16]; { char mp[400]; snprintf(mp, sizeof mp, "%s/mmflags", g_base); read_line(mp, mmf, sizeof mmf, "di"); if (!strcmp(mmf, "-")) mmf[0] = 0; }
   snprintf(p, sizeof p, "%s/mirror", g_base);
   int mi = is_file(p);
   snprintf(p, sizeof p, "%s/installed.txt", g_base);
@@ -1689,7 +1689,7 @@ static void handle(int fd) {
     }
     if (qget(q, "mmflags", v2, sizeof v2)) {      /* nur c d a i erlaubt */
       char fl[8]; int n = 0;
-      for (size_t i = 0; v2[i] && n < 5; i++) if (strchr("cdai", v2[i]) && !memchr(fl, v2[i], (size_t)n)) fl[n++] = v2[i];
+      for (size_t i = 0; v2[i] && n < 5; i++) if (strchr("di", v2[i]) && !memchr(fl, v2[i], (size_t)n)) fl[n++] = v2[i];
       fl[n] = 0;
       char fp[512]; snprintf(fp, sizeof fp, "%s/mmflags", g_base);
       write_text(fp, n ? fl : "-");
