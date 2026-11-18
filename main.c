@@ -15,7 +15,7 @@
  *   inbox/ (ZIPs)     Mod-ZIPs zum Importieren (ebenso USB-Stick: / und /SchneekettenMOD/)
  *   mods/<ID>/       Garage: *.pak, name.txt, price.txt
  *   title.txt        andere Title-ID (Standard: PPSA04930)
- *   killswitch       Datei vorhanden = aktiv: "1" Schnittstellen aus, "2" nur Standard-Route weg, "3" nur bestimmte Hosts sperren (gezielt, empfohlen)
+ *   killswitch       Datei vorhanden = aktiv: "1" Schnittstellen aus, "2" nur Standard-Route weg, "3" Internet aus, aber mod.io erlaubt (Host-Routen ueber das Gateway)
  *   blockhosts.txt   Hostnamen (je Zeile) fuer Modus "3"; fest eingebaut: mod.io + PS5-Update-Blocklist; hier nur Zusaetze
  *   events.log       Ereignisprotokoll (Start/Spielende/Netzwerk/Signale/Abbruch-Erkennung)
  *   alive.txt        Lebenszeichen alle 10 s bzw. "sauber ..." nach regulaerem Ende
@@ -851,10 +851,11 @@ static int g_mode;   /* 1 = Schnittstellen abschalten, 2 = nur Standard-Route en
  * Payloads, PSN) bleibt unberuehrt - es werden weder Schnittstellen noch die Standard-Route angefasst. */
 #define MAX_BLOCK 256
 typedef struct { struct in_addr ip[MAX_BLOCK]; int n; } blockset_t;
-static blockset_t g_game_set;   /* Modus 3: mod.io + Zusatz-Hosts, nur waehrend das Spiel laeuft */
+static blockset_t g_game_set;   /* Modus 3: erlaubte mod.io-Hosts (Host-Routen ueber das Gateway), nur waehrend das Spiel laeuft */
 static blockset_t g_upd_set;    /* Update-Schutz: PS5-Update-Server, dauerhaft */
 
-static int host_route(int type, struct in_addr ip) {
+/* allow=0: Reject-Route (Ziel gesperrt); allow=1: Host-Route ueber das Gateway g_gw (Ziel erreichbar, auch ohne Standard-Route) */
+static int host_route(int type, struct in_addr ip, int allow) {
   int s = socket(PF_ROUTE, SOCK_RAW, AF_INET);
   if (s < 0) return -1;
   struct { struct rt_msghdr h; struct sockaddr_in dst, gw; } m;
@@ -862,14 +863,14 @@ static int host_route(int type, struct in_addr ip) {
   m.h.rtm_msglen = sizeof m;
   m.h.rtm_version = RTM_VERSION;
   m.h.rtm_type = type;
-  m.h.rtm_flags = RTF_UP | RTF_HOST | RTF_REJECT | RTF_STATIC;
+  m.h.rtm_flags = RTF_UP | RTF_HOST | (allow ? RTF_GATEWAY : RTF_REJECT) | RTF_STATIC;
   m.h.rtm_addrs = RTA_DST | RTA_GATEWAY;
   m.h.rtm_pid = getpid();
   m.h.rtm_seq = 2;
   m.dst.sin_len = m.gw.sin_len = sizeof(struct sockaddr_in);
   m.dst.sin_family = m.gw.sin_family = AF_INET;
   m.dst.sin_addr = ip;
-  m.gw.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  if (allow) m.gw.sin_addr = g_gw; else m.gw.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   ssize_t rc = write(s, &m, sizeof m);
   int err = errno;
   close(s);
@@ -939,7 +940,7 @@ static const char *const g_update_hosts[] = {
   "crepo.ww.dl.playstation.net",
   NULL
 };
-static const char *const g_modio_hosts[] = { "api.mod.io", "mod.io", NULL };
+static const char *const g_modio_hosts[] = { "api.mod.io", "mod.io", "image.modcdn.io", "thumb.modcdn.io", "binary.modcdn.io", "assets.modcdn.io", NULL };
 
 /* Hostliste: blockhosts.txt (je Zeile ein Name), sonst Standard */
 static int load_blockhosts(const char *const *builtin, int extras, char hosts[][96], int max) {
@@ -964,7 +965,11 @@ static int load_blockhosts(const char *const *builtin, int extras, char hosts[][
 }
 
 /* Hosts neu aufloesen und neue IPs sperren (CDN-Adressen wechseln). Rueckgabe: Anzahl neu gesperrter IPs. */
-static int block_refresh(blockset_t *bs, const char *const *builtin, int extras) {
+static int bogus_ip(struct in_addr ip) {   /* 0.0.0.0 (DNS-Filter), Loopback, Link-Local, private Netze: nie als Ziel behandeln */
+  uint32_t a = ntohl(ip.s_addr);
+  return a == 0 || (a >> 24) == 127 || (a >> 16) == 0xA9FE || (a >> 24) == 10 || (a >> 20) == 0xAC1 || (a >> 16) == 0xC0A8 || a == 0xFFFFFFFFu;
+}
+static int block_refresh(blockset_t *bs, const char *const *builtin, int extras, int allow) {
   static char hosts[128][96];
   int nh = load_blockhosts(builtin, extras, hosts, 128), added = 0;
   for (int h = 0; h < nh; h++) {
@@ -972,16 +977,17 @@ static int block_refresh(blockset_t *bs, const char *const *builtin, int extras)
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(hosts[h], NULL, &hints, &res) || !res) { ev("Sperre: %s nicht aufloesbar", hosts[h]); continue; }
+    if (getaddrinfo(hosts[h], NULL, &hints, &res) || !res) { ev("%s: %s nicht aufloesbar", allow ? "Erlaubt" : "Sperre", hosts[h]); continue; }
     for (a = res; a; a = a->ai_next) {
       struct in_addr ip = ((struct sockaddr_in *)a->ai_addr)->sin_addr;
+      if (bogus_ip(ip)) continue;
       int k;
       for (k = 0; k < bs->n; k++) if (bs->ip[k].s_addr == ip.s_addr) break;
       if (k < bs->n || bs->n >= MAX_BLOCK) continue;
-      int rc = host_route(RTM_ADD, ip);
+      int rc = host_route(RTM_ADD, ip, allow);
       char ips[24];
       inet_ntop(AF_INET, &ip, ips, sizeof ips);
-      ev("Sperre %s (%s): %s", hosts[h], ips, rc ? "FEHLER" : "ok");
+      ev("%s %s (%s): %s", allow ? "Erlaubt" : "Sperre", hosts[h], ips, rc ? "FEHLER" : "ok");
       if (!rc) { bs->ip[bs->n++] = ip; added++; }
     }
     freeaddrinfo(res);
@@ -992,18 +998,10 @@ static int block_refresh(blockset_t *bs, const char *const *builtin, int extras)
 /* Update-Schutz: dauerhaft, unabhaengig vom Spiel und vom Kill-Switch */
 static int g_upd_on;
 static void upd_on(void) {
-  int n = block_refresh(&g_upd_set, g_update_hosts, 0);
-  if (!g_upd_on) notify("Update-Schutz aktiv: %d IPs der PS5-Update-Server gesperrt", g_upd_set.n);
+  int n = block_refresh(&g_upd_set, g_update_hosts, 0, 0);
+  if (!g_upd_on) { ev("Update-Schutz aktiv: %d IPs gesperrt", g_upd_set.n); notify("Update-Schutz aktiv: %d IPs der PS5-Update-Server gesperrt", g_upd_set.n); }
   else if (n) ev("Update-Schutz: %d neue IPs", n);
   g_upd_on = 1;
-}
-static void upd_off(int notice) {
-  if (!g_upd_on && !g_upd_set.n) return;
-  int fail = 0;
-  for (int k = 0; k < g_upd_set.n; k++) if (host_route(RTM_DELETE, g_upd_set.ip[k])) fail++;
-  ev("Update-Schutz aus: %d Routen entfernt%s", g_upd_set.n, fail ? ", mit Fehlern" : "");
-  g_upd_set.n = 0; g_upd_on = 0;
-  if (notice) notify("Update-Schutz aus");
 }
 
 /* Kurzbeschreibung des Netzwerkzustands: "eth0=10.0.0.5 gw=10.0.0.1" */
@@ -1034,12 +1032,15 @@ static void net_snapshot(char *out, size_t n) {
 static void net_down(int mode) {
   struct ifaddrs *ifa, *i;
   if (g_mode) return;                      /* schon abgeschaltet */
-  if (mode == 3) {                         /* gezielt: nur die Ziel-IPs der Hostliste */
+  if (mode == 3) {                         /* Internet aus (Standard-Route weg), aber mod.io per Host-Route erlaubt */
+    g_has_gw = !find_default_gw(&g_gw);
+    if (!g_has_gw) { notify("Kill-Switch: keine Standard-Route gefunden"); return; }
     g_game_set.n = 0;
-    block_refresh(&g_game_set, g_modio_hosts, 1);
-    if (!g_game_set.n) { notify("Gezielte Sperre: kein Host konnte gesperrt werden (siehe Ereignisse)"); return; }
+    block_refresh(&g_game_set, g_modio_hosts, 1, 1);
+    int rc = route_del_default(g_gw);
+    if (rc) { notify("Kill-Switch: Route liess sich nicht entfernen (Fehler %d)", -rc); g_has_gw = 0; return; }
     g_mode = 3;
-    notify("Gezielte Sperre aktiv: mod.io gesperrt (%d IPs), alles andere bleibt online", g_game_set.n);
+    notify("Kill-Switch aktiv: kein Internet, nur mod.io erreichbar (%d IPs)", g_game_set.n);
     return;
   }
   if (mode == 2) {                         /* Route-Modus: Schnittstellen bleiben an, nur die Standard-Route faellt weg */
@@ -1077,13 +1078,11 @@ static void net_down(int mode) {
   if (!ok) g_ndown = 0; else g_mode = 1;
 }
 static void net_up(void) {
-  if (g_mode == 3) {                       /* gesperrte Host-Routen wieder entfernen */
+  if (g_mode == 3) {                       /* mod.io-Ausnahmen wieder entfernen */
     int fail = 0;
-    for (int k = 0; k < g_game_set.n; k++) if (host_route(RTM_DELETE, g_game_set.ip[k])) fail++;
-    ev("Sperre aufgehoben: %d Routen entfernt%s", g_game_set.n, fail ? ", mit Fehlern" : "");
-    g_game_set.n = 0; g_mode = 0;
-    notify("Gezielte Sperre aufgehoben");
-    return;
+    for (int k = 0; k < g_game_set.n; k++) if (host_route(RTM_DELETE, g_game_set.ip[k], 1)) fail++;
+    ev("mod.io-Ausnahmen entfernt: %d Routen%s", g_game_set.n, fail ? ", mit Fehlern" : "");
+    g_game_set.n = 0; g_mode = 2;          /* weiter wie Route-Modus: Standard-Route wieder eintragen */
   }
   if (g_mode == 2) {                       /* nur die Route wieder eintragen */
     int rc = -1;
@@ -1135,9 +1134,8 @@ static int g_upd_on;
 typedef struct { int n; } blockset_t;
 static blockset_t g_game_set;
 static const char *const g_modio_hosts[] = { 0 };
-static int block_refresh(blockset_t *bs, const char *const *b, int e) { (void)bs; (void)b; (void)e; return 0; }
+static int block_refresh(blockset_t *bs, const char *const *b, int e, int a) { (void)bs; (void)b; (void)e; (void)a; return 0; }
 static void upd_on(void) { g_upd_on = 1; notify("(Update-Schutz nur auf der PS5)"); }
-static void upd_off(int notice) { (void)notice; g_upd_on = 0; }
 #endif
 
 /* killswitch-Datei: "1" = Schnittstellen aus (unzuverlaessig, nur per API), sonst = nur Route weg. Rueckgabe 0 = aus. */
@@ -1553,6 +1551,19 @@ static void handle(int fd) {
       if (v[0] == '0') net_up();
       else if (running) { net_up(); net_down(ks_mode()); }
     }
+    if (qget(q, "addhost", v2, sizeof v2)) {      /* einzelnen erlaubten Host anhaengen (z. B. g-<ID>.modapi.io), doppelt nie */
+      int okh = v2[0] != 0 && strlen(v2) < 90;
+      for (size_t i = 0; v2[i]; i++) if (!(isalnum((unsigned char)v2[i]) || v2[i] == '.' || v2[i] == '-')) okh = 0;
+      char hp[512];
+      snprintf(hp, sizeof hp, "%s/blockhosts.txt", g_base);
+      if (okh) {
+        char all[2048] = ""; FILE *hf = fopen(hp, "r");
+        size_t an = hf ? fread(all, 1, sizeof all - 100, hf) : 0; if (hf) fclose(hf); all[an] = 0;
+        char needle[100]; snprintf(needle, sizeof needle, "\n%s\n", v2);
+        char hay[2060]; snprintf(hay, sizeof hay, "\n%s\n", all);
+        if (!strstr(hay, needle)) { strcat(all, an && all[an - 1] != '\n' ? "\n" : ""); strcat(all, v2); strcat(all, "\n"); write_text(hp, all); ev("Erlaubter Host hinzugefuegt: %s", v2); }
+      }
+    }
     if (qget(q, "blockhosts", v2, sizeof v2)) {   /* Komma-getrennt -> blockhosts.txt, nur Hostname-Zeichen */
       char out[400]; size_t j = 0;
       for (size_t i = 0; v2[i] && j + 2 < sizeof out; i++) {
@@ -1565,11 +1576,6 @@ static void handle(int fd) {
       snprintf(hp, sizeof hp, "%s/blockhosts.txt", g_base);
       if (j) write_text(hp, out); else unlink(hp);
       ev("Sperr-Hosts gespeichert");
-    }
-    if (qget(q, "updateblock", v, sizeof v)) {
-      touch_or_rm("updateblock", v[0] == '1');
-      ev("Update-Schutz eingestellt: %s", v[0] == '1' ? "an" : "aus");
-      if (v[0] == '1') upd_on(); else upd_off(1);
     }
     if (qget(q, "mirror", v, sizeof v)) touch_or_rm("mirror", v[0] == '1');
     reply_text(fd, 200, "Gespeichert.");
@@ -1699,9 +1705,8 @@ int main(void) {
     }
     running = now;
     pthread_mutex_unlock(&g_lock);
-    if (running && g_mode == 3 && time(NULL) - last_block >= 300) { pthread_mutex_lock(&g_lock); block_refresh(&g_game_set, g_modio_hosts, 1); pthread_mutex_unlock(&g_lock); last_block = time(NULL); }
-    { char up[400]; snprintf(up, sizeof up, "%s/updateblock", g_base);
-      if (is_file(up) && time(NULL) - last_upd >= (g_upd_on ? 300 : 5)) { pthread_mutex_lock(&g_lock); upd_on(); pthread_mutex_unlock(&g_lock); last_upd = time(NULL); } }
+    if (running && g_mode == 3 && time(NULL) - last_block >= 300) { pthread_mutex_lock(&g_lock); block_refresh(&g_game_set, g_modio_hosts, 1, 1); pthread_mutex_unlock(&g_lock); last_block = time(NULL); }
+    if (time(NULL) - last_upd >= (g_upd_on ? 300 : 5)) { pthread_mutex_lock(&g_lock); upd_on(); pthread_mutex_unlock(&g_lock); last_upd = time(NULL); }   /* Update-Schutz: immer an */
     if (running && time(NULL) - last_dump >= 20) { dump_tree(); last_dump = time(NULL); }
     if (getenv("SCHNEEKETTENMOD_ONCE")) break;
     for (int i = 0; i < 20 && !g_quit; i++) usleep(100000);
