@@ -85,7 +85,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,monos
 
 <div class="card"><h2>Einstellungen</h2><div class="row">
 <button id="ks"></button><button id="mi"></button></div>
-<div class="sub" style="margin-top:10px"><b>Update-Schutz</b> ist immer aktiv: Die PS5-Firmware-Update-Server sind dauerhaft gesperrt (siehe „Ereignisse“). Andere PSN-Dienste, Internet und Heimnetz bleiben unberührt.<br><br><b>Mod-Browser-Modus</b> (Standard AN): Solange SnowRunner läuft, ist für das Spiel das Internet aus (Standard-Route entfernt), damit es den Mod-Browser freigibt. Erreichbar bleiben nur die mod.io-Bild-Server und öffentliche DNS-Server, damit Bilder erscheinen; die mod.io-Anmeldung bleibt gesperrt (sonst wirft das Spiel zum Startbildschirm). Bilder und Beschreibungen der Mods holt diese Seite bei mod.io (API-Key nötig) und legt sie für den Mod-Browser ab. Nach dem Spiel wird die Route automatisch wieder eingetragen.<br>Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div>
+<div class="sub" style="margin-top:10px"><b>Update-Schutz</b> ist immer aktiv: Die PS5-Firmware-Update-Server sind dauerhaft gesperrt (siehe „Ereignisse“). Andere PSN-Dienste, Internet und Heimnetz bleiben unberührt.<br><br><b>Mod-Browser-Modus</b> (Standard AN): Solange SnowRunner läuft, ist für das Spiel das Internet aus (Standard-Route entfernt), damit es den Mod-Browser freigibt. Erreichbar bleiben nur die mod.io-Bild-Server und öffentliche DNS-Server, damit Bilder erscheinen; die mod.io-Anmeldung bleibt gesperrt (sonst wirft das Spiel zum Startbildschirm). Bilder und Beschreibungen der Mods holt diese Seite bei mod.io (API-Key nötig) und legt sie für den Mod-Browser ab. Empfehlung: Im DNS-Filter (z. B. AdGuard Home) <b>||modapi.io^</b> und <b>||api.mod.io^</b> sperren, nicht aber modcdn.io. Nach dem Spiel wird die Route automatisch wieder eingetragen.<br>Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div>
 <h3>Zusätzlich erlaubte Hosts im Mod-Browser-Modus (kommagetrennt, normalerweise leer)</h3>
 <div class="row"><input type="text" id="bh" style="flex:1;min-width:200px;max-width:420px"><button id="bhs">Speichern</button></div></div>
 
@@ -293,7 +293,7 @@ async function mioGet(path,q){const k=$('mkey').value.trim();if(!k)throw new Err
   try{localStorage.setItem('mio_key',k)}catch(e){}
   const r=await fetch(MIO+path+'?api_key='+encodeURIComponent(k)+(q||''));if(!r.ok){let m='';try{m=(await r.json()).error.message}catch(e){}throw new Error('mod.io: '+r.status+' '+m)}return r.json()}
 async function mioSearch(more){const out=$('mres');
-  try{if(!mio.gid){out.textContent='Suche SnowRunner …';const g=await mioGet('/games','&name_id=snowrunner');if(!g.data||!g.data.length)throw new Error('Spiel „snowrunner“ bei mod.io nicht gefunden.');mio.gid=g.data[0].id;fetch('/api/set?addhost='+encodeURIComponent('g-'+mio.gid+'.modapi.io'),{method:'POST'}).catch(()=>{})}
+  try{if(!mio.gid){out.textContent='Suche SnowRunner …';const g=await mioGet('/games','&name_id=snowrunner');if(!g.data||!g.data.length)throw new Error('Spiel „snowrunner“ bei mod.io nicht gefunden.');mio.gid=g.data[0].id}
     if(!more){mio.off=0;out.textContent='lade …'}
     const q=$('mq').value.trim(),LIM=100;
     const d=await mioGet('/games/'+mio.gid+'/mods','&_limit='+LIM+'&_offset='+mio.off+'&_sort=-downloads_total'+(q?'&_q='+encodeURIComponent(q):''));

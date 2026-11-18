@@ -1012,6 +1012,11 @@ static int load_blockhosts(const char *const *builtin, int extras, char hosts[][
       size_t l = strlen(a);
       while (l && (a[l - 1] == '\n' || a[l - 1] == '\r' || a[l - 1] == ' ' || a[l - 1] == '^')) a[--l] = 0;
       if (!l || a[0] == '#' || l >= 96) continue;
+      /* mod.io-API nie erlauben: sonst versucht das Spiel eine PSN-Anmeldung und wirft zum Startbildschirm */
+      if ((l >= 9 && !strcasecmp(a + l - 9, "modapi.io")) || (l >= 10 && !strcasecmp(a + l - 10, "api.mod.io")) || !strcasecmp(a, "mod.io")) {
+        ev("Zusatz-Host %s ignoriert (mod.io-API bleibt gesperrt)", a);
+        continue;
+      }
       snprintf(hosts[n++], 96, "%s", a);
     }
     fclose(f);
