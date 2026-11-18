@@ -25,7 +25,7 @@ mit eingebauter Weboberfläche auf Port **9478**.
 - Protokoll des letzten Spielstarts in der Oberfläche (`/data/SchneekettenMOD/last-sync.txt`): pro Mod kopiert / übersprungen / Warnungen
 - Diagnose: `/data/SchneekettenMOD/diag-tree.txt` zeigt den Mod-Ordner des Spiels, solange es läuft
 
-Der Mod-Browser im Spiel bleibt nur offen, wenn die PS5 **kein Netzwerk** hat (LAN-Kabel ziehen).
+Der Mod-Browser im Spiel ist nur mit dem „Mod-Browser-Modus“ nutzbar (Standard AN). **Er steht erst ca. 10 Sekunden nach dem Spielstart zur Verfügung**: so lange richtet SchneekettenMOD das Netzwerk für das Spiel ein. Erst danach den Mod-Browser öffnen.
 
 ## Bauen
 
