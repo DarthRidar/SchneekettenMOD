@@ -960,7 +960,9 @@ static const char *const g_update_hosts[] = {
   "crepo.ww.dl.playstation.net",
   NULL
 };
-static const char *const g_modio_hosts[] = { "g-306.modapi.io", "api.mod.io", "mod.io", "image.modcdn.io", "thumb.modcdn.io", "binary.modcdn.io", "assets.modcdn.io", NULL };
+static const char *const g_modio_hosts[] = { "g-306.modapi.io", "api.mod.io", "mod.io", "image.modcdn.io", "thumb.modcdn.io", "binary.modcdn.io", "assets.modcdn.io",
+  /* Upstream-DNS fuer den lokalen DNS-Dienst der PS5 (127.0.0.1): ohne Standard-Route erreicht er sonst keinen Resolver */
+  "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112", "94.140.14.14", "94.140.15.15", "208.67.222.222", "208.67.220.220", NULL };
 
 /* Netz-Route (CIDR) ueber das Gateway. mod.io liegt hinter Cloudflare, dessen Anycast-Adressen je Anfrage wechseln;
  * einzelne aufgeloeste IPs reichen daher nicht - das Spiel bekommt vom DNS teils andere als wir. */
@@ -1091,7 +1093,7 @@ static int allow_dns(blockset_t *bs) {
     struct in_addr ip;
     if (inet_pton(AF_INET, ipb, &ip) != 1) continue;
     seen++;
-    if (bogus_ip(ip) || bs->n >= MAX_BLOCK) { ev("DNS %s: Heimnetz/ungueltig, keine Route noetig", ipb); continue; }
+    if (bogus_ip(ip) || bs->n >= MAX_BLOCK) { ev("DNS %s: lokal/Heimnetz, keine Route moeglich oder noetig", ipb); continue; }
     int rc = host_route(RTM_ADD, ip, 1);
     ev("Erlaubt DNS %s: %s", ipb, rc ? "FEHLER" : "ok");
     if (!rc) { bs->ip[bs->n++] = ip; added++; }
