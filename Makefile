@@ -27,7 +27,7 @@ endif
 all: $(ELF)
 
 $(ELF): main.c ui.h VERSION
-	$(CC) $(CFLAGS) -o $@ main.c -lpthread
+	$(CC) $(CFLAGS) -o $@ main.c -lpthread -lSceNetCtl
 
 # Kopiert die Payload samt Beschreibung in den Ordner des Payload Managers
 # (ftpsrv muss auf der PS5 laufen, Port $(FTP_PORT)). Namensschema wie bei den

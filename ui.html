@@ -265,15 +265,20 @@ $('quit').onclick=async()=>{const b=$('quit');
 
 /* Bilder der Garage-Mods: per Mod-ID bei mod.io nachschlagen (braucht API-Key), Ergebnis im Browser merken */
 let logoQ=Promise.resolve();
-function logoCache(){try{return JSON.parse(localStorage.getItem('mio_logos')||'{}')}catch(e){return{}}}
-function fillLogos(){const c=logoCache();
-  for(const im of document.querySelectorAll('img.logo[data-mid]')){const id=im.dataset.mid;if(im.getAttribute('src'))continue;
-    if(c[id]){im.src=c[id];continue}if(c[id]===0||!$('mkey').value.trim())continue;
+function logoCache(){try{return JSON.parse(localStorage.getItem('mio_logos2')||'{}')}catch(e){return{}}}
+const logoPost=(id,L)=>fetch('/api/logo?id='+id+'&f='+encodeURIComponent(L.filename||'logo.png')+'&o='+encodeURIComponent(L.original||L.thumb_1280x720)+'&a='+encodeURIComponent(L.thumb_320x180)+'&b='+encodeURIComponent(L.thumb_640x360||L.thumb_320x180)+'&c='+encodeURIComponent(L.thumb_1280x720||L.thumb_320x180),{method:'POST'});
+function fillLogos(){const c=logoCache();let posted=0;
+  for(const im of document.querySelectorAll('img.logo[data-mid]')){const id=im.dataset.mid;const mod=S&&S.mods.find(x=>x.id===id);
+    const needPost=mod&&mod.source&&!mod.logo;
+    if(c[id]&&c[id].thumb_320x180){if(!im.getAttribute('src'))im.src=c[id].thumb_320x180;
+      if(needPost){logoPost(id,c[id]).then(()=>{posted++;S.mods.find(x=>x.id===id).logo=true}).catch(()=>{})}continue}
+    if(c[id]===0||!$('mkey').value.trim())continue;
     logoQ=logoQ.then(async()=>{try{
       if(!mio.gid){const g=await mioGet('/games','&name_id=snowrunner');if(g.data&&g.data.length)mio.gid=g.data[0].id}
-      const m=await mioGet('/games/'+mio.gid+'/mods/'+id,'');const u=m.logo&&m.logo.thumb_320x180;
-      const cc=logoCache();cc[id]=u||0;try{localStorage.setItem('mio_logos',JSON.stringify(cc))}catch(e){}
-      if(u)im.src=u;}catch(e){}});}}
+      const m=await mioGet('/games/'+mio.gid+'/mods/'+id,'');const L=m.logo;
+      const cc=logoCache();cc[id]=(L&&L.thumb_320x180)?L:0;try{localStorage.setItem('mio_logos2',JSON.stringify(cc))}catch(e){}
+      if(L&&L.thumb_320x180){im.src=L.thumb_320x180;if(needPost){await logoPost(id,L);if(S&&S.running)fetch('/api/sync',{method:'POST'}).catch(()=>{})}}
+      }catch(e){}});}}
 /* ---- mod.io direkt (Browser -> api.mod.io), nur PS5-Mods ---- */
 const MIO='https://api.mod.io/v1';let mio={gid:null,off:0,more:false};
 const isPS5=m=>(m.platforms||[]).some(p=>/ps5|playstation ?5/i.test(p.platform||''))||(m.modfile&&(m.modfile.platforms||[]).some(p=>/ps5|playstation ?5/i.test(p.platform||'')));

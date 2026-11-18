@@ -57,6 +57,8 @@
 #include <sys/sockio.h>
 #include <sys/sysctl.h>
 typedef struct { char unused[45]; char message[3075]; } notify_request_t;
+int sceNetCtlInit(void);
+int sceNetCtlGetInfo(int code, void *info);   /* info = SceNetCtlInfo (Union, Zeichenketten ab Offset 0) */
 int sceKernelSendNotificationRequest(int, notify_request_t *, size_t, int);
 #endif
 
@@ -628,12 +630,30 @@ static int sync_mod(const char *srcdir, const char *dstdir, const char *id, int 
   if (!has_ps5) { (*no_ps5)++; REP("  ! Keine PS5-Texturen (playstation_5.pak) vorhanden.\n"); }
   if (paks == texpaks) REP("  ! Hinweis: nur Textur-Paks, kein weiteres Mod-Pak - der Truck selbst fehlt moeglicherweise.\n");
 
-  char json[512];
+  /* Logo: logo.txt (5 Zeilen: filename, original, 320x180, 640x360, 1280x720) -> "logo"-Objekt wie bei mod.io */
+  char logo[1700] = "";
+  {
+    char lp[800], u[5][320];
+    int nu = 0;
+    snprintf(lp, sizeof lp, "%s/logo.txt", srcdir);
+    FILE *lf = fopen(lp, "r");
+    if (lf) {
+      char ln[330];
+      while (nu < 5 && fgets(ln, sizeof ln, lf)) {
+        size_t l = strlen(ln);
+        while (l && (ln[l - 1] == '\n' || ln[l - 1] == '\r')) ln[--l] = 0;
+        snprintf(u[nu++], 320, "%s", ln);
+      }
+      fclose(lf);
+    }
+    if (nu == 5) snprintf(logo, sizeof logo, ",\"logo\":{\"filename\":\"%s\",\"original\":\"%s\",\"thumb_320x180\":\"%s\",\"thumb_640x360\":\"%s\",\"thumb_1280x720\":\"%s\"}", u[0], u[1], u[2], u[3], u[4]);
+  }
+  char json[2400];
   long long now_s = (long long)time(NULL);
   snprintf(json, sizeof json,
            "{\"id\":%s,\"mod_id\":%s,\"status\":1,\"visible\":1,\"name\":\"%s\","
            "\"name_id\":\"mod-%s\",\"description_plain\":\"Offline mod.io pack\","
-           "\"date_added\":%lld,\"date_updated\":%lld,\"date_live\":%lld}", id, id, name, id, now_s, now_s, now_s);
+           "\"date_added\":%lld,\"date_updated\":%lld,\"date_live\":%lld%s}", id, id, name, id, now_s, now_s, now_s, logo);
   snprintf(p, sizeof p, "%s/info.json", dstdir);
   if (write_text(p, json)) { REP("  ! info.json nicht schreibbar\n"); return -1; }
   *valid = 1;
@@ -940,7 +960,47 @@ static const char *const g_update_hosts[] = {
   "crepo.ww.dl.playstation.net",
   NULL
 };
-static const char *const g_modio_hosts[] = { "g-306.modapi.io", "api.mod.io", "mod.io", "modapi.io", "image.modcdn.io", "thumb.modcdn.io", "binary.modcdn.io", "assets.modcdn.io", NULL };
+static const char *const g_modio_hosts[] = { "g-306.modapi.io", "api.mod.io", "mod.io", "image.modcdn.io", "thumb.modcdn.io", "binary.modcdn.io", "assets.modcdn.io", NULL };
+
+/* Netz-Route (CIDR) ueber das Gateway. mod.io liegt hinter Cloudflare, dessen Anycast-Adressen je Anfrage wechseln;
+ * einzelne aufgeloeste IPs reichen daher nicht - das Spiel bekommt vom DNS teils andere als wir. */
+static int cidr_route(int type, const char *net, int bits) {
+  struct in_addr ip, mk;
+  if (inet_pton(AF_INET, net, &ip) != 1) return -1;
+  mk.s_addr = htonl(bits ? 0xFFFFFFFFu << (32 - bits) : 0);
+  int s = socket(PF_ROUTE, SOCK_RAW, AF_INET);
+  if (s < 0) return -1;
+  struct { struct rt_msghdr h; struct sockaddr_in dst, gw, mask; } m;
+  memset(&m, 0, sizeof m);
+  m.h.rtm_msglen = sizeof m;
+  m.h.rtm_version = RTM_VERSION;
+  m.h.rtm_type = type;
+  m.h.rtm_flags = RTF_UP | RTF_GATEWAY | RTF_STATIC;
+  m.h.rtm_addrs = RTA_DST | RTA_GATEWAY | RTA_NETMASK;
+  m.h.rtm_pid = getpid();
+  m.h.rtm_seq = 3;
+  m.dst.sin_len = m.gw.sin_len = m.mask.sin_len = sizeof(struct sockaddr_in);
+  m.dst.sin_family = m.gw.sin_family = m.mask.sin_family = AF_INET;
+  m.dst.sin_addr = ip;
+  m.gw.sin_addr = g_gw;
+  m.mask.sin_addr = mk;
+  ssize_t rc = write(s, &m, sizeof m);
+  int err = errno;
+  close(s);
+  return (rc == (ssize_t)sizeof m || (type == RTM_ADD && err == EEXIST) || (type == RTM_DELETE && err == ESRCH)) ? 0 : -(err ? err : 1);
+}
+static const struct { const char *net; int bits; } g_cf[] = {   /* oeffentliche Cloudflare-IPv4-Bereiche */
+  { "173.245.48.0", 20 }, { "103.21.244.0", 22 }, { "103.22.200.0", 22 }, { "103.31.4.0", 22 }, { "141.101.64.0", 18 },
+  { "108.162.192.0", 18 }, { "190.93.240.0", 20 }, { "188.114.96.0", 20 }, { "197.234.240.0", 22 }, { "198.41.128.0", 17 },
+  { "162.158.0.0", 15 }, { "104.16.0.0", 13 }, { "104.24.0.0", 14 }, { "172.64.0.0", 13 }, { "131.0.72.0", 22 }
+};
+static int g_cf_on;
+static void cf_allow(int on) {
+  int ok = 0, n = (int)(sizeof g_cf / sizeof g_cf[0]);
+  for (int i = 0; i < n; i++) if (!cidr_route(on ? RTM_ADD : RTM_DELETE, g_cf[i].net, g_cf[i].bits)) ok++;
+  g_cf_on = on;
+  ev("Cloudflare-Bereiche (mod.io) %s: %d/%d", on ? "erlaubt" : "entfernt", ok, n);
+}
 
 /* Hostliste: blockhosts.txt (je Zeile ein Name), sonst Standard */
 static int load_blockhosts(const char *const *builtin, int extras, char hosts[][96], int max) {
@@ -1008,13 +1068,26 @@ static void upd_on(void) {
  * und kann dann auch erlaubte Hosts nicht aufloesen. Darum die Nameserver aus /etc/resolv.conf
  * ebenfalls per Host-Route ueber das Gateway erlauben (Adressen im Heimnetz sind ohnehin erreichbar). */
 static int allow_dns(blockset_t *bs) {
-  FILE *f = fopen("/etc/resolv.conf", "r");
   int added = 0, seen = 0;
-  if (!f) { ev("DNS: /etc/resolv.conf nicht lesbar"); return 0; }
+  /* Nameserver der PS5 (NetCtl: 16 = Standard-Gateway, 17 = erster, 18 = zweiter DNS), danach resolv.conf */
+  char names[8][64]; int nn = 0;
+  static union { char buf[512]; long long align; } info;
+  sceNetCtlInit();
+  for (int code = 16; code <= 18; code++) {
+    memset(&info, 0, sizeof info);
+    int rc = sceNetCtlGetInfo(code, &info);
+    ev("NetCtl %s: %s (rc %d)", code == 16 ? "Gateway" : code == 17 ? "DNS 1" : "DNS 2", rc ? "-" : info.buf, rc);
+    if (!rc && code >= 17 && info.buf[0] && nn < 8) snprintf(names[nn++], 64, "%s", info.buf);
+  }
+  FILE *f = fopen("/etc/resolv.conf", "r");
   char line[200];
-  while (fgets(line, sizeof line, f)) {
+  while (f && fgets(line, sizeof line, f) && nn < 8) {
     char ipb[64];
-    if (sscanf(line, "nameserver %63s", ipb) != 1) continue;
+    if (sscanf(line, "nameserver %63s", ipb) == 1) snprintf(names[nn++], 64, "%s", ipb);
+  }
+  if (f) fclose(f);
+  for (int i = 0; i < nn; i++) {
+    char *ipb = names[i];
     struct in_addr ip;
     if (inet_pton(AF_INET, ipb, &ip) != 1) continue;
     seen++;
@@ -1023,8 +1096,7 @@ static int allow_dns(blockset_t *bs) {
     ev("Erlaubt DNS %s: %s", ipb, rc ? "FEHLER" : "ok");
     if (!rc) { bs->ip[bs->n++] = ip; added++; }
   }
-  fclose(f);
-  if (!seen) ev("DNS: kein Nameserver in /etc/resolv.conf gefunden");
+  if (!seen) ev("DNS: keine Nameserver gefunden");
   return added;
 }
 
@@ -1060,6 +1132,7 @@ static void net_down(int mode) {
     g_has_gw = !find_default_gw(&g_gw);
     if (!g_has_gw) { notify("Kill-Switch: keine Standard-Route gefunden"); return; }
     g_game_set.n = 0;
+    cf_allow(1);
     allow_dns(&g_game_set);
     block_refresh(&g_game_set, g_modio_hosts, 1, 1);
     int rc = route_del_default(g_gw);
@@ -1106,6 +1179,7 @@ static void net_up(void) {
   if (g_mode == 3) {                       /* mod.io-Ausnahmen wieder entfernen */
     int fail = 0;
     for (int k = 0; k < g_game_set.n; k++) if (host_route(RTM_DELETE, g_game_set.ip[k], 1)) fail++;
+    if (g_cf_on) cf_allow(0);
     ev("mod.io-Ausnahmen entfernt: %d Routen%s", g_game_set.n, fail ? ", mit Fehlern" : "");
     g_game_set.n = 0; g_mode = 2;          /* weiter wie Route-Modus: Standard-Route wieder eintragen */
   }
@@ -1324,12 +1398,14 @@ static void state_mod(sb_t *b, const char *id, const char *dir, int source, int 
     closedir(d);
   }
   sb_addf(&f, "]");
+  snprintf(p, sizeof p, "%s/logo.txt", dir);
+  int has_logo = is_file(p);
   snprintf(p, sizeof p, "%s/Mods/.modio/mods/%s", g_download0, id);
   sb_addf(b, "%s{\"id\":\"%s\",\"name\":", *first ? "" : ",", id);
   sb_json(b, source ? name : "(nur im Spiel)");
-  sb_addf(b, ",\"size\":%lld,\"ps5\":%s,\"installed\":%s,\"source\":%s,\"price\":\"%s\",\"files\":%s}",
+  sb_addf(b, ",\"size\":%lld,\"ps5\":%s,\"installed\":%s,\"source\":%s,\"logo\":%s,\"price\":\"%s\",\"files\":%s}",
           total, ps5 ? "true" : "false", (is_dir(p) || was_installed(id)) ? "true" : "false",
-          source ? "true" : "false", price, f.p);
+          source ? "true" : "false", has_logo ? "true" : "false", price, f.p);
   free(f.p);
   *first = 0;
 }
@@ -1529,6 +1605,21 @@ static void handle(int fd) {
       if (clean[0]) { snprintf(p, sizeof p, "%s/%s/name.txt", g_src0, id); write_text(p, clean); }
       reply_text(fd, 200, msg);
     }
+  } else if (!strcmp(path, "/api/logo") && qget(q, "id", id, sizeof id) && valid_id(id)) {
+    static const char *keys[5] = { "f", "o", "a", "b", "c" };
+    char u[5][320], all[1700] = "";
+    int okl = 1;
+    for (int i = 0; i < 5; i++) {
+      qget(q, keys[i], u[i], sizeof u[i]);
+      size_t l = strlen(u[i]);
+      if (!l || l > 300) okl = 0;
+      for (size_t k = 0; k < l; k++) { unsigned char c = (unsigned char)u[i][k]; if (c < 33 || c > 126 || c == '"' || c == '\\') okl = 0; }
+      if (okl) { strcat(all, u[i]); strcat(all, "\n"); }
+    }
+    snprintf(p, sizeof p, "%s/%s", g_src0, id);
+    if (!okl) reply_text(fd, 400, "Ungueltige Logo-Adressen");
+    else if (!is_dir(p)) reply_text(fd, 404, "Mod nicht in der Garage");
+    else { snprintf(p, sizeof p, "%s/%s/logo.txt", g_src0, id); write_text(p, all); reply_text(fd, 200, "Logo gespeichert."); }
   } else if (!strcmp(path, "/api/name") && qget(q, "id", id, sizeof id) && valid_id(id)) {
     char nm[128], clean[80];
     qget(q, "name", nm, sizeof nm);
