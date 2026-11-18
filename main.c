@@ -1062,6 +1062,174 @@ static int block_refresh(blockset_t *bs, const char *const *builtin, int extras,
   }
   return added;
 }
+
+/* Update-Schutz: dauerhaft, unabhaengig vom Spiel und vom Kill-Switch */
+static int g_upd_on;
+static void upd_on(void) {
+  int n = block_refresh(&g_upd_set, g_update_hosts, 0, 0);
+  if (!g_upd_on) { ev("Update-Schutz aktiv: %d IPs gesperrt", g_upd_set.n); notify("Update-Schutz aktiv: %d IPs der PS5-Update-Server gesperrt", g_upd_set.n); }
+  else if (n) ev("Update-Schutz: %d neue IPs", n);
+  g_upd_on = 1;
+}
+
+/* Ohne Standard-Route erreicht das Spiel einen DNS-Server ausserhalb des Heimnetzes nicht mehr
+ * und kann dann auch erlaubte Hosts nicht aufloesen. Darum die Nameserver aus /etc/resolv.conf
+ * ebenfalls per Host-Route ueber das Gateway erlauben (Adressen im Heimnetz sind ohnehin erreichbar). */
+static int allow_dns(blockset_t *bs) {
+  int added = 0, seen = 0;
+  /* Nameserver der PS5 (NetCtl: 16 = Standard-Gateway, 17 = erster, 18 = zweiter DNS), danach resolv.conf */
+  char names[8][64]; int nn = 0;
+  static union { char buf[512]; long long align; } info;
+  sceNetCtlInit();
+  for (int code = 16; code <= 18; code++) {
+    memset(&info, 0, sizeof info);
+    int rc = sceNetCtlGetInfo(code, &info);
+    ev("NetCtl %s: %s (rc %d)", code == 16 ? "Gateway" : code == 17 ? "DNS 1" : "DNS 2", rc ? "-" : info.buf, rc);
+    if (!rc && code >= 17 && info.buf[0] && nn < 8) snprintf(names[nn++], 64, "%s", info.buf);
+  }
+  FILE *f = fopen("/etc/resolv.conf", "r");
+  char line[200];
+  while (f && fgets(line, sizeof line, f) && nn < 8) {
+    char ipb[64];
+    if (sscanf(line, "nameserver %63s", ipb) == 1) snprintf(names[nn++], 64, "%s", ipb);
+  }
+  if (f) fclose(f);
+  for (int i = 0; i < nn; i++) {
+    char *ipb = names[i];
+    struct in_addr ip;
+    if (inet_pton(AF_INET, ipb, &ip) != 1) continue;
+    seen++;
+    if (bogus_ip(ip) || bs->n >= MAX_BLOCK) { ev("DNS %s: lokal/Heimnetz, keine Route moeglich oder noetig", ipb); continue; }
+    int rc = host_route(RTM_ADD, ip, 1);
+    ev("Erlaubt DNS %s: %s", ipb, rc ? "FEHLER" : "ok");
+    if (!rc) { bs->ip[bs->n++] = ip; added++; }
+  }
+  if (!seen) ev("DNS: keine Nameserver gefunden");
+  return added;
+}
+
+/* Kurzbeschreibung des Netzwerkzustands: "eth0=10.0.0.5 gw=10.0.0.1" */
+static void net_snapshot(char *out, size_t n) {
+  struct ifaddrs *ifa, *i;
+  size_t k = 0;
+  out[0] = 0;
+  if (!getifaddrs(&ifa)) {
+    for (i = ifa; i; i = i->ifa_next) {
+      if (!i->ifa_name || (i->ifa_flags & IFF_LOOPBACK) || !(i->ifa_flags & IFF_UP)) continue;
+      if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
+      char ip[24];
+      inet_ntop(AF_INET, &((struct sockaddr_in *)i->ifa_addr)->sin_addr, ip, sizeof ip);
+      k += (size_t)snprintf(out + k, n - k, "%s%s=%s", k ? " " : "", i->ifa_name, ip);
+      if (k >= n) { k = n - 1; break; }
+    }
+    freeifaddrs(ifa);
+  }
+  if (!k) snprintf(out, n, "keine IP");
+  struct in_addr g;
+  size_t l = strlen(out);
+  if (l + 24 < n) {
+    if (!find_default_gw(&g)) { char ip[24]; inet_ntop(AF_INET, &g, ip, sizeof ip); snprintf(out + l, n - l, " gw=%s", ip); }
+    else snprintf(out + l, n - l, " KEIN gw");
+  }
+}
+
+static void net_down(int mode) {
+  struct ifaddrs *ifa, *i;
+  if (g_mode) return;                      /* schon abgeschaltet */
+  if (mode == 3) {                         /* Internet aus (Standard-Route weg), aber mod.io per Host-Route erlaubt */
+    g_has_gw = !find_default_gw(&g_gw);
+    if (!g_has_gw) { notify("Kill-Switch: keine Standard-Route gefunden"); return; }
+    g_game_set.n = 0;
+    allow_dns(&g_game_set);
+    block_refresh(&g_game_set, allow_list(), 1, 1);
+    int rc = route_del_default(g_gw);
+    if (rc) { notify("Kill-Switch: Route liess sich nicht entfernen (Fehler %d)", -rc); g_has_gw = 0; return; }
+    g_mode = 3;
+    notify("Kill-Switch aktiv: kein Internet, nur mod.io erreichbar (%d IPs)", g_game_set.n);
+    return;
+  }
+  if (mode == 2) {                         /* Route-Modus: Schnittstellen bleiben an, nur die Standard-Route faellt weg */
+    g_has_gw = !find_default_gw(&g_gw);
+    if (!g_has_gw) { notify("Kill-Switch (Route): keine Standard-Route gefunden"); return; }
+    int rc = route_del_default(g_gw);
+    if (rc) { notify("Kill-Switch (Route): Route liess sich nicht entfernen (Fehler %d)", -rc); g_has_gw = 0; return; }
+    g_mode = 2;
+    notify("Kill-Switch aktiv (Route): kein Internet, das Heimnetz bleibt erreichbar");
+    return;
+  }
+  if (g_ndown || getifaddrs(&ifa)) return;
+  g_has_gw = !find_default_gw(&g_gw);
+  /* erst merken (Name + IPv4-Adresse + Gateway), dann abschalten */
+  for (i = ifa; i; i = i->ifa_next) {
+    if (!i->ifa_name || (i->ifa_flags & IFF_LOOPBACK) || !(i->ifa_flags & IFF_UP)) continue;
+    int k;
+    for (k = 0; k < g_ndown; k++) if (!strcmp(g_down[k].name, i->ifa_name)) break;
+    if (k == g_ndown) {
+      if (g_ndown >= 8) continue;
+      memset(&g_down[k], 0, sizeof g_down[k]);
+      snprintf(g_down[k].name, IFNAMSIZ, "%s", i->ifa_name);
+      g_ndown++;
+    }
+    if (i->ifa_addr && i->ifa_addr->sa_family == AF_INET && !g_down[k].has_addr) {
+      memcpy(&g_down[k].addr, i->ifa_addr, sizeof(struct sockaddr_in));
+      if (i->ifa_netmask) memcpy(&g_down[k].mask, i->ifa_netmask, sizeof(struct sockaddr_in));
+      g_down[k].has_addr = 1;
+    }
+  }
+  freeifaddrs(ifa);
+  int ok = 0;
+  for (int k = 0; k < g_ndown; k++) if (!if_set(g_down[k].name, 0)) ok++;
+  notify(ok ? "Kill-Switch aktiv: Netzwerk aus" : "Kill-Switch: Netzwerk liess sich nicht abschalten");
+  if (!ok) g_ndown = 0; else g_mode = 1;
+}
+static void net_up(void) {
+  if (g_mode == 3) {                       /* mod.io-Ausnahmen wieder entfernen */
+    int fail = 0;
+    for (int k = 0; k < g_game_set.n; k++) if (host_route(RTM_DELETE, g_game_set.ip[k], 1)) fail++;
+    ev("mod.io-Ausnahmen entfernt: %d Routen%s", g_game_set.n, fail ? ", mit Fehlern" : "");
+    g_game_set.n = 0; g_mode = 2;          /* weiter wie Route-Modus: Standard-Route wieder eintragen */
+  }
+  if (g_mode == 2) {                       /* nur die Route wieder eintragen */
+    int rc = -1;
+    for (int t = 0; t < 10 && rc; t++) { rc = route_add_default(g_gw); if (rc) sleep(1); }
+    struct in_addr chk;
+    int have = !find_default_gw(&chk);
+    ev("Route wiederherstellen: %s (Eintrag %s)", rc ? "FEHLER" : "ok", have ? "vorhanden" : "FEHLT");
+    notify(rc ? "Internet wieder an: Route liess sich nicht wiederherstellen (Fehler %d)" : "Internet wieder an (Route wiederhergestellt)", -rc);
+    g_mode = 0; g_has_gw = 0;
+    return;
+  }
+  if (!g_ndown) return;
+  for (int k = 0; k < g_ndown; k++) if_set(g_down[k].name, 1);
+  sleep(4);
+  int restored = 0, missing = 0;
+  for (int k = 0; k < g_ndown; k++) {
+    if (!g_down[k].has_addr || if_has_addr(g_down[k].name)) continue;
+    struct ifreq ifr;
+    memset(&ifr, 0, sizeof ifr);
+    strncpy(ifr.ifr_name, g_down[k].name, IFNAMSIZ - 1);
+    memcpy(&ifr.ifr_addr, &g_down[k].addr, sizeof(struct sockaddr_in));
+    int rc = if_ioctl(SIOCSIFADDR, &ifr);
+    int er = errno;
+    memcpy(&ifr.ifr_addr, &g_down[k].mask, sizeof(struct sockaddr_in));
+    if (!rc) if_ioctl(SIOCSIFNETMASK, &ifr);
+    if (!rc && if_has_addr(g_down[k].name)) restored++;
+    else { missing++; ev("IP auf %s setzen: %s (errno %d)", g_down[k].name, rc ? "FEHLER" : "gesetzt, aber nicht sichtbar", rc ? er : 0); }
+  }
+  g_ndown = 0;
+  int gw_ok = 0;
+  if (g_has_gw && !missing) {
+    for (int t = 0; t < 6 && !gw_ok; t++) {
+      if (!route_add_default(g_gw)) gw_ok = 1; else sleep(1);
+    }
+  }
+  if (missing) notify("Netzwerk an, aber ohne IP-Adresse. Bitte in den PS5-Netzwerkeinstellungen neu verbinden.");
+  else if (g_has_gw && !gw_ok) notify("Netzwerk an, aber das Gateway liess sich nicht wiederherstellen. Bitte in den PS5-Netzwerkeinstellungen neu verbinden.");
+  else if (gw_ok) notify("Netzwerk wieder an (IP-Adresse und Gateway wiederhergestellt)");
+  else notify("Netzwerk wieder an");
+  g_has_gw = 0;
+  g_mode = 0;
+}
 #else
 static void net_snapshot(char *out, size_t n) { snprintf(out, n, "(nur PS5)"); }
 static void net_down(int mode) { (void)mode; notify("(Kill-Switch nur auf der PS5)"); }
