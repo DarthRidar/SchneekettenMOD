@@ -1004,6 +1004,30 @@ static void upd_on(void) {
   g_upd_on = 1;
 }
 
+/* Ohne Standard-Route erreicht das Spiel einen DNS-Server ausserhalb des Heimnetzes nicht mehr
+ * und kann dann auch erlaubte Hosts nicht aufloesen. Darum die Nameserver aus /etc/resolv.conf
+ * ebenfalls per Host-Route ueber das Gateway erlauben (Adressen im Heimnetz sind ohnehin erreichbar). */
+static int allow_dns(blockset_t *bs) {
+  FILE *f = fopen("/etc/resolv.conf", "r");
+  int added = 0, seen = 0;
+  if (!f) { ev("DNS: /etc/resolv.conf nicht lesbar"); return 0; }
+  char line[200];
+  while (fgets(line, sizeof line, f)) {
+    char ipb[64];
+    if (sscanf(line, "nameserver %63s", ipb) != 1) continue;
+    struct in_addr ip;
+    if (inet_pton(AF_INET, ipb, &ip) != 1) continue;
+    seen++;
+    if (bogus_ip(ip) || bs->n >= MAX_BLOCK) { ev("DNS %s: Heimnetz/ungueltig, keine Route noetig", ipb); continue; }
+    int rc = host_route(RTM_ADD, ip, 1);
+    ev("Erlaubt DNS %s: %s", ipb, rc ? "FEHLER" : "ok");
+    if (!rc) { bs->ip[bs->n++] = ip; added++; }
+  }
+  fclose(f);
+  if (!seen) ev("DNS: kein Nameserver in /etc/resolv.conf gefunden");
+  return added;
+}
+
 /* Kurzbeschreibung des Netzwerkzustands: "eth0=10.0.0.5 gw=10.0.0.1" */
 static void net_snapshot(char *out, size_t n) {
   struct ifaddrs *ifa, *i;
@@ -1036,6 +1060,7 @@ static void net_down(int mode) {
     g_has_gw = !find_default_gw(&g_gw);
     if (!g_has_gw) { notify("Kill-Switch: keine Standard-Route gefunden"); return; }
     g_game_set.n = 0;
+    allow_dns(&g_game_set);
     block_refresh(&g_game_set, g_modio_hosts, 1, 1);
     int rc = route_del_default(g_gw);
     if (rc) { notify("Kill-Switch: Route liess sich nicht entfernen (Fehler %d)", -rc); g_has_gw = 0; return; }
@@ -1146,7 +1171,7 @@ static int ks_mode(void) {
   read_line(p, v, sizeof v, "2");
   return v[0] == '1' ? 1 : v[0] == '3' ? 3 : 2;   /* leere Datei (alte Versionen) und alles Unbekannte = "Nur Internet aus" */
 }
-static const char *ks_name(int m) { return m == 3 ? "Nur mod.io gesperrt" : m == 2 ? "Route" : m == 1 ? "Schnittstellen" : "aus"; }
+static const char *ks_name(int m) { return m == 3 ? "Internet aus, mod.io erlaubt" : m == 2 ? "Route" : m == 1 ? "Schnittstellen" : "aus"; }
 
 /* ------------------------------------------------------------ Import aus ZIP */
 static int import_zip(const char *zippath, const char *id, char *msg, size_t mn) {
