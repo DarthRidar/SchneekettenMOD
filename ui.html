@@ -86,6 +86,9 @@ pre{white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,monos
 <div class="card"><h2>Einstellungen</h2><div class="row">
 <button id="ks"></button><button id="mi"></button></div>
 <div class="sub" style="margin-top:10px"><b>Update-Schutz</b> ist immer aktiv: Die PS5-Firmware-Update-Server sind dauerhaft gesperrt (siehe „Ereignisse“). Andere PSN-Dienste, Internet und Heimnetz bleiben unberührt.<br><br><b>Mod-Browser-Modus</b> (Standard AN): Solange SnowRunner läuft, ist für das Spiel das Internet aus (Standard-Route entfernt) – nur mod.io samt Bild-/Download-Servern und DNS bleibt erreichbar. So gibt das Spiel den Mod-Browser frei und lädt trotzdem Bilder. Heimnetz und diese Oberfläche bleiben erreichbar. Nach dem Spiel wird die Route automatisch wieder eingetragen.<br>Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div>
+<h3>Test-Schalter für den Mod-Browser-Modus (gilt ab dem nächsten Spielstart)</h3>
+<div class="row" id="mmf"></div>
+<div class="sub" style="margin-top:6px">Zum Eingrenzen, wenn der Mod-Browser nach ein paar Sekunden schließt oder Bilder fehlen: einzelne Zugriffe abschalten. <b>Cloudflare</b> = alle mod.io-Adressen, <b>DNS</b> = öffentliche DNS-Server, <b>API</b> = mod.io-Server (Anmeldung/Abfragen), <b>Bilder</b> = Bild-/Download-Server.</div>
 <h3>Zusätzlich erlaubte Hosts für „Internet aus, mod.io erlaubt“ (kommagetrennt; mod.io, Bild- und Download-Server sind fest eingebaut)</h3>
 <div class="row"><input type="text" id="bh" style="flex:1;min-width:200px;max-width:420px"><button id="bhs">Speichern</button></div></div>
 
@@ -213,6 +216,7 @@ function render(){
   $('pill').lastElementChild.textContent=S.running?'SnowRunner läuft':'Bereit';
   if(S.sync!==lastSync){lastSync=S.sync;fetch('/api/report').then(r=>r.text()).then(t=>{$('rep').textContent=t}).catch(()=>{});}
   $('ks').textContent='Mod-Browser-Modus: '+(S.killswitch?'AN':'AUS');$('ks').className=S.killswitch?'sel':'';
+  {const F=S.mmflags||'';$('mmf').innerHTML=[['c','Cloudflare'],['d','DNS'],['a','API'],['i','Bilder']].map(([k,n])=>`<button class="${F.includes(k)?'sel':''}" onclick="mmFlag('${k}')">${n}: ${F.includes(k)?'AN':'AUS'}</button>`).join('');}
   $('mi').textContent='Spiegeln: '+(S.mirror?'AN':'AUS');$('mi').className=S.mirror?'sel':'';
   const j=JSON.stringify(S);if(j===last)return;last=j;
   $('inbox').innerHTML=S.inbox.map((z,i)=>`<button class="${src&&src.inbox&&src.inbox.path===z.path?'sel':''}" onclick="pickInbox(${i})">📦 ${esc(z.name)} · ${hs(z.size)}</button>`).join('')+
@@ -228,6 +232,7 @@ ${m.source?`<button onclick="togglePrice('${m.id}','${m.price}')">Preis</button>
 ${open===m.id?`<div id="p_${m.id}" style="margin-top:12px"></div>`:''}</div>`).join('');
   if(open)redraw(open);fillLogos();
 }
+function mmFlag(k){const F=S.mmflags||'';const n=F.includes(k)?F.replace(k,''):F+k;post('/api/set?mmflags='+encodeURIComponent(n||'-'))}
 async function load(force){try{S=await(await fetch('/api/state')).json();if(force)last='';render();checkUpdate();}
   catch(e){$('pill').className='pill';$('pill').lastElementChild.textContent='keine Verbindung';}}
 /* Update-Hinweis: vergleicht mit der Datei VERSION auf GitHub (braucht Internet im Browser) */

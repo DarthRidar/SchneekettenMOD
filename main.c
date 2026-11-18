@@ -960,9 +960,28 @@ static const char *const g_update_hosts[] = {
   "crepo.ww.dl.playstation.net",
   NULL
 };
-static const char *const g_modio_hosts[] = { "g-306.modapi.io", "api.mod.io", "mod.io", "image.modcdn.io", "thumb.modcdn.io", "binary.modcdn.io", "assets.modcdn.io",
-  /* Upstream-DNS fuer den lokalen DNS-Dienst der PS5 (127.0.0.1): ohne Standard-Route erreicht er sonst keinen Resolver */
-  "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112", "94.140.14.14", "94.140.15.15", "208.67.222.222", "208.67.220.220", NULL };
+static const char *const g_grp_api[]  = { "g-306.modapi.io", "api.mod.io", "mod.io", NULL };
+static const char *const g_grp_cdn[]  = { "image.modcdn.io", "thumb.modcdn.io", "binary.modcdn.io", "assets.modcdn.io", NULL };
+/* Upstream-DNS fuer den lokalen DNS-Dienst der PS5 (127.0.0.1): ohne Standard-Route erreicht er sonst keinen Resolver */
+static const char *const g_grp_dns[]  = { "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112", "94.140.14.14", "94.140.15.15", "208.67.222.222", "208.67.220.220", NULL };
+
+/* Test-Schalter fuer den Mod-Browser-Modus (Datei mmflags, Buchstaben): c = Cloudflare-Bereiche, d = oeffentliche DNS-Server,
+ * a = mod.io-API-Hosts, i = Bild-/Download-Server. Standard: alle an. */
+static int mm_has(char f) {
+  char p[400], v[16];
+  snprintf(p, sizeof p, "%s/mmflags", g_base);
+  read_line(p, v, sizeof v, "cdai");
+  return strchr(v, f) != NULL;
+}
+static const char *const *allow_list(void) {
+  static const char *sel[32];
+  int n = 0;
+  if (mm_has('a')) for (int i = 0; g_grp_api[i]; i++) sel[n++] = g_grp_api[i];
+  if (mm_has('i')) for (int i = 0; g_grp_cdn[i]; i++) sel[n++] = g_grp_cdn[i];
+  if (mm_has('d')) for (int i = 0; g_grp_dns[i]; i++) sel[n++] = g_grp_dns[i];
+  sel[n] = NULL;
+  return sel;
+}
 
 /* Netz-Route (CIDR) ueber das Gateway. mod.io liegt hinter Cloudflare, dessen Anycast-Adressen je Anfrage wechseln;
  * einzelne aufgeloeste IPs reichen daher nicht - das Spiel bekommt vom DNS teils andere als wir. */
@@ -1134,9 +1153,10 @@ static void net_down(int mode) {
     g_has_gw = !find_default_gw(&g_gw);
     if (!g_has_gw) { notify("Kill-Switch: keine Standard-Route gefunden"); return; }
     g_game_set.n = 0;
-    cf_allow(1);
-    allow_dns(&g_game_set);
-    block_refresh(&g_game_set, g_modio_hosts, 1, 1);
+    { char fl[16]; snprintf(fl, sizeof fl, "%s%s%s%s", mm_has('c') ? "c" : "", mm_has('d') ? "d" : "", mm_has('a') ? "a" : "", mm_has('i') ? "i" : ""); ev("Test-Schalter: %s", fl[0] ? fl : "(keine)"); }
+    if (mm_has('c')) cf_allow(1);
+    if (mm_has('d')) allow_dns(&g_game_set);
+    block_refresh(&g_game_set, allow_list(), 1, 1);
     int rc = route_del_default(g_gw);
     if (rc) { notify("Kill-Switch: Route liess sich nicht entfernen (Fehler %d)", -rc); g_has_gw = 0; return; }
     g_mode = 3;
@@ -1234,7 +1254,7 @@ static int g_mode;
 static int g_upd_on;
 typedef struct { int n; } blockset_t;
 static blockset_t g_game_set;
-static const char *const g_modio_hosts[] = { 0 };
+static const char *const *allow_list(void) { static const char *e[1] = { 0 }; return e; }
 static int block_refresh(blockset_t *bs, const char *const *b, int e, int a) { (void)bs; (void)b; (void)e; (void)a; return 0; }
 static void upd_on(void) { g_upd_on = 1; notify("(Update-Schutz nur auf der PS5)"); }
 #endif
@@ -1418,6 +1438,7 @@ static void api_state(int fd) {
   char p[1024];
   sb_t b = { 0 };
   int ks = ks_mode();
+  char mmf[16]; { char mp[400]; snprintf(mp, sizeof mp, "%s/mmflags", g_base); read_line(mp, mmf, sizeof mmf, "cdai"); if (!strcmp(mmf, "-")) mmf[0] = 0; }
   snprintf(p, sizeof p, "%s/mirror", g_base);
   int mi = is_file(p);
   snprintf(p, sizeof p, "%s/installed.txt", g_base);
@@ -1427,8 +1448,8 @@ static void api_state(int fd) {
   snprintf(p, sizeof p, "%s/last-sync.txt", g_base);
   struct stat rs;
   long long synced = stat(p, &rs) == 0 ? (long long)rs.st_mtime : 0;
-  sb_addf(&b, "{\"version\":\"" VERSION "\",\"running\":%s,\"killswitch\":%d,\"updateblock\":%s,\"mirror\":%s,\"sync\":%lld,\"mods\":[",
-          is_dir(g_download0) ? "true" : "false", ks, g_upd_on ? "true" : "false", mi ? "true" : "false", synced);
+  sb_addf(&b, "{\"version\":\"" VERSION "\",\"running\":%s,\"killswitch\":%d,\"mmflags\":\"%s\",\"updateblock\":%s,\"mirror\":%s,\"sync\":%lld,\"mods\":[",
+          is_dir(g_download0) ? "true" : "false", ks, mmf, g_upd_on ? "true" : "false", mi ? "true" : "false", synced);
   for (int si = 0; si <= 3; si++) {
     char root[700];
     if (si < 3) snprintf(root, sizeof root, "%s", g_sources[si]);
@@ -1666,6 +1687,14 @@ static void handle(int fd) {
       if (v[0] == '0') net_up();
       else if (running) { net_up(); net_down(3); }
     }
+    if (qget(q, "mmflags", v2, sizeof v2)) {      /* nur c d a i erlaubt */
+      char fl[8]; int n = 0;
+      for (size_t i = 0; v2[i] && n < 5; i++) if (strchr("cdai", v2[i]) && !memchr(fl, v2[i], (size_t)n)) fl[n++] = v2[i];
+      fl[n] = 0;
+      char fp[512]; snprintf(fp, sizeof fp, "%s/mmflags", g_base);
+      write_text(fp, n ? fl : "-");
+      ev("Test-Schalter gespeichert: %s (gilt ab dem naechsten Spielstart)", n ? fl : "(keine)");
+    }
     if (qget(q, "addhost", v2, sizeof v2)) {      /* einzelnen erlaubten Host anhaengen (z. B. g-<ID>.modapi.io), doppelt nie */
       int okh = v2[0] != 0 && strlen(v2) < 90;
       for (size_t i = 0; v2[i]; i++) if (!(isalnum((unsigned char)v2[i]) || v2[i] == '.' || v2[i] == '-')) okh = 0;
@@ -1821,7 +1850,7 @@ int main(void) {
     }
     running = now;
     pthread_mutex_unlock(&g_lock);
-    if (running && g_mode == 3 && time(NULL) - last_block >= 300) { pthread_mutex_lock(&g_lock); block_refresh(&g_game_set, g_modio_hosts, 1, 1); pthread_mutex_unlock(&g_lock); last_block = time(NULL); }
+    if (running && g_mode == 3 && time(NULL) - last_block >= 300) { pthread_mutex_lock(&g_lock); block_refresh(&g_game_set, allow_list(), 1, 1); pthread_mutex_unlock(&g_lock); last_block = time(NULL); }
     if (time(NULL) - last_upd >= (g_upd_on ? 300 : 5)) { pthread_mutex_lock(&g_lock); upd_on(); pthread_mutex_unlock(&g_lock); last_upd = time(NULL); }   /* Update-Schutz: immer an */
     if (running && time(NULL) - last_dump >= 20) { dump_tree(); last_dump = time(NULL); }
     if (getenv("SCHNEEKETTENMOD_ONCE")) break;
