@@ -582,6 +582,19 @@ static int patch_pak(const char *src, const char *dst, const char *price) {
   return rc;
 }
 
+/* Text fuer JSON-Zeichenketten: Anfuehrungszeichen/Backslash maskieren, Zeilenumbrueche als \\n, Steuerzeichen weg, UTF-8 bleibt */
+static void json_esc(char *out, size_t n, const char *in) {
+  size_t j = 0;
+  for (; *in && j + 3 < n; in++) {
+    unsigned char c = (unsigned char)*in;
+    if (c == '"' || c == '\\') { out[j++] = '\\'; out[j++] = (char)c; }
+    else if (c == '\n') { out[j++] = '\\'; out[j++] = 'n'; }
+    else if (c == '\t') out[j++] = ' ';
+    else if (c >= 32) out[j++] = (char)c;
+  }
+  out[j] = 0;
+}
+
 /* ------------------------------------------------------------ Abgleich */
 static int sync_mod(const char *srcdir, const char *dstdir, const char *id, int *no_ps5, int *valid) {
   *valid = 0;
@@ -630,8 +643,29 @@ static int sync_mod(const char *srcdir, const char *dstdir, const char *id, int 
   if (!has_ps5) { (*no_ps5)++; REP("  ! Keine PS5-Texturen (playstation_5.pak) vorhanden.\n"); }
   if (paks == texpaks) REP("  ! Hinweis: nur Textur-Paks, kein weiteres Mod-Pak - der Truck selbst fehlt moeglicherweise.\n");
 
-  /* Logo: logo.txt (5 Zeilen: filename, original, 320x180, 640x360, 1280x720) -> "logo"-Objekt wie bei mod.io */
-  char logo[1700] = "";
+  /* Logo (logo.txt: 5 Zeilen) und Beschreibung (summary.txt, desc.txt) aus mod.io -> info.json wie das mod.io-Mod-Objekt */
+  static char json[12000];
+  size_t jn = 0;
+  long long now_s = (long long)time(NULL);
+  jn += (size_t)snprintf(json + jn, sizeof json - jn,
+           "{\"id\":%s,\"mod_id\":%s,\"status\":1,\"visible\":1,\"name\":\"%s\",\"name_id\":\"mod-%s\",",
+           id, id, name, id);
+  {
+    static char sm[700], ds[4200], tmp[2100];
+    char fp[800];
+    size_t n;
+    sm[0] = ds[0] = 0;
+    snprintf(fp, sizeof fp, "%s/summary.txt", srcdir);
+    FILE *f = fopen(fp, "rb");
+    if (f) { n = fread(tmp, 1, 400, f); tmp[n] = 0; fclose(f); json_esc(sm, sizeof sm, tmp); }
+    snprintf(fp, sizeof fp, "%s/desc.txt", srcdir);
+    f = fopen(fp, "rb");
+    if (f) { n = fread(tmp, 1, 2000, f); tmp[n] = 0; fclose(f); json_esc(ds, sizeof ds, tmp); }
+    if (!ds[0]) snprintf(ds, sizeof ds, "Offline mod.io pack");
+    if (!sm[0]) snprintf(sm, sizeof sm, "%s", ds);
+    jn += (size_t)snprintf(json + jn, sizeof json - jn, "\"summary\":\"%s\",\"description\":\"%s\",\"description_plain\":\"%s\",", sm, ds, ds);
+  }
+  jn += (size_t)snprintf(json + jn, sizeof json - jn, "\"date_added\":%lld,\"date_updated\":%lld,\"date_live\":%lld", now_s, now_s, now_s);
   {
     char lp[800], u[5][320];
     int nu = 0;
@@ -646,14 +680,9 @@ static int sync_mod(const char *srcdir, const char *dstdir, const char *id, int 
       }
       fclose(lf);
     }
-    if (nu == 5) snprintf(logo, sizeof logo, ",\"logo\":{\"filename\":\"%s\",\"original\":\"%s\",\"thumb_320x180\":\"%s\",\"thumb_640x360\":\"%s\",\"thumb_1280x720\":\"%s\"}", u[0], u[1], u[2], u[3], u[4]);
+    if (nu == 5) jn += (size_t)snprintf(json + jn, sizeof json - jn, ",\"logo\":{\"filename\":\"%s\",\"original\":\"%s\",\"thumb_320x180\":\"%s\",\"thumb_640x360\":\"%s\",\"thumb_1280x720\":\"%s\"}", u[0], u[1], u[2], u[3], u[4]);
   }
-  char json[2400];
-  long long now_s = (long long)time(NULL);
-  snprintf(json, sizeof json,
-           "{\"id\":%s,\"mod_id\":%s,\"status\":1,\"visible\":1,\"name\":\"%s\","
-           "\"name_id\":\"mod-%s\",\"description_plain\":\"Offline mod.io pack\","
-           "\"date_added\":%lld,\"date_updated\":%lld,\"date_live\":%lld%s}", id, id, name, id, now_s, now_s, now_s, logo);
+  snprintf(json + jn, sizeof json - jn, "}");
   snprintf(p, sizeof p, "%s/info.json", dstdir);
   if (write_text(p, json)) { REP("  ! info.json nicht schreibbar\n"); return -1; }
   *valid = 1;
@@ -960,68 +989,13 @@ static const char *const g_update_hosts[] = {
   "crepo.ww.dl.playstation.net",
   NULL
 };
-static const char *const g_grp_api[]  = { "g-306.modapi.io", "api.mod.io", "mod.io", NULL };
-static const char *const g_grp_cdn[]  = { "image.modcdn.io", "thumb.modcdn.io", "binary.modcdn.io", "assets.modcdn.io", NULL };
-/* Upstream-DNS fuer den lokalen DNS-Dienst der PS5 (127.0.0.1): ohne Standard-Route erreicht er sonst keinen Resolver */
-static const char *const g_grp_dns[]  = { "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112", "94.140.14.14", "94.140.15.15", "208.67.222.222", "208.67.220.220", NULL };
-
-/* Test-Schalter fuer den Mod-Browser-Modus (Datei mmflags, Buchstaben): c = Cloudflare-Bereiche, d = oeffentliche DNS-Server,
- * a = mod.io-API-Hosts, i = Bild-/Download-Server. Standard: d + i (getestet: Bilder sichtbar, Mod-Browser bleibt offen). */
-static int mm_has(char f) {
-  char p[400], v[16];
-  snprintf(p, sizeof p, "%s/mmflags", g_base);
-  read_line(p, v, sizeof v, "di");
-  return strchr(v, f) != NULL;
-}
-static const char *const *allow_list(void) {
-  static const char *sel[32];
-  int n = 0;
-  if (mm_has('a')) for (int i = 0; g_grp_api[i]; i++) sel[n++] = g_grp_api[i];
-  if (mm_has('i')) for (int i = 0; g_grp_cdn[i]; i++) sel[n++] = g_grp_cdn[i];
-  if (mm_has('d')) for (int i = 0; g_grp_dns[i]; i++) sel[n++] = g_grp_dns[i];
-  sel[n] = NULL;
-  return sel;
-}
-
-/* Netz-Route (CIDR) ueber das Gateway. mod.io liegt hinter Cloudflare, dessen Anycast-Adressen je Anfrage wechseln;
- * einzelne aufgeloeste IPs reichen daher nicht - das Spiel bekommt vom DNS teils andere als wir. */
-static int cidr_route(int type, const char *net, int bits) {
-  struct in_addr ip, mk;
-  if (inet_pton(AF_INET, net, &ip) != 1) return -1;
-  mk.s_addr = htonl(bits ? 0xFFFFFFFFu << (32 - bits) : 0);
-  int s = socket(PF_ROUTE, SOCK_RAW, AF_INET);
-  if (s < 0) return -1;
-  struct { struct rt_msghdr h; struct sockaddr_in dst, gw, mask; } m;
-  memset(&m, 0, sizeof m);
-  m.h.rtm_msglen = sizeof m;
-  m.h.rtm_version = RTM_VERSION;
-  m.h.rtm_type = type;
-  m.h.rtm_flags = RTF_UP | RTF_GATEWAY | RTF_STATIC;
-  m.h.rtm_addrs = RTA_DST | RTA_GATEWAY | RTA_NETMASK;
-  m.h.rtm_pid = getpid();
-  m.h.rtm_seq = 3;
-  m.dst.sin_len = m.gw.sin_len = m.mask.sin_len = sizeof(struct sockaddr_in);
-  m.dst.sin_family = m.gw.sin_family = m.mask.sin_family = AF_INET;
-  m.dst.sin_addr = ip;
-  m.gw.sin_addr = g_gw;
-  m.mask.sin_addr = mk;
-  ssize_t rc = write(s, &m, sizeof m);
-  int err = errno;
-  close(s);
-  return (rc == (ssize_t)sizeof m || (type == RTM_ADD && err == EEXIST) || (type == RTM_DELETE && err == ESRCH)) ? 0 : -(err ? err : 1);
-}
-static const struct { const char *net; int bits; } g_cf[] = {   /* oeffentliche Cloudflare-IPv4-Bereiche */
-  { "173.245.48.0", 20 }, { "103.21.244.0", 22 }, { "103.22.200.0", 22 }, { "103.31.4.0", 22 }, { "141.101.64.0", 18 },
-  { "108.162.192.0", 18 }, { "190.93.240.0", 20 }, { "188.114.96.0", 20 }, { "197.234.240.0", 22 }, { "198.41.128.0", 17 },
-  { "162.158.0.0", 15 }, { "104.16.0.0", 13 }, { "104.24.0.0", 14 }, { "172.64.0.0", 13 }, { "131.0.72.0", 22 }
+/* Erlaubt im Mod-Browser-Modus (getestet): mod.io-Bild-/Download-Server und oeffentliche DNS-Server (Upstream des lokalen DNS der PS5).
+ * Bewusst NICHT erlaubt: die mod.io-API (g-306.modapi.io, api.mod.io) - sonst versucht das Spiel eine PSN-Anmeldung und wirft zum Startbildschirm. */
+static const char *const g_modio_hosts[] = {
+  "image.modcdn.io", "thumb.modcdn.io", "binary.modcdn.io", "assets.modcdn.io",
+  "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112", "94.140.14.14", "94.140.15.15", "208.67.222.222", "208.67.220.220", NULL
 };
-static int g_cf_on;
-static void cf_allow(int on) {
-  int ok = 0, n = (int)(sizeof g_cf / sizeof g_cf[0]);
-  for (int i = 0; i < n; i++) if (!cidr_route(on ? RTM_ADD : RTM_DELETE, g_cf[i].net, g_cf[i].bits)) ok++;
-  g_cf_on = on;
-  ev("Cloudflare-Bereiche (mod.io) %s: %d/%d", on ? "erlaubt" : "entfernt", ok, n);
-}
+static const char *const *allow_list(void) { return g_modio_hosts; }
 
 /* Hostliste: blockhosts.txt (je Zeile ein Name), sonst Standard */
 static int load_blockhosts(const char *const *builtin, int extras, char hosts[][96], int max) {
@@ -1153,9 +1127,7 @@ static void net_down(int mode) {
     g_has_gw = !find_default_gw(&g_gw);
     if (!g_has_gw) { notify("Kill-Switch: keine Standard-Route gefunden"); return; }
     g_game_set.n = 0;
-    { char fl[16]; snprintf(fl, sizeof fl, "%s%s%s%s", mm_has('c') ? "c" : "", mm_has('d') ? "d" : "", mm_has('a') ? "a" : "", mm_has('i') ? "i" : ""); ev("Test-Schalter: %s", fl[0] ? fl : "(keine)"); }
-    if (mm_has('c')) cf_allow(1);
-    if (mm_has('d')) allow_dns(&g_game_set);
+    allow_dns(&g_game_set);
     block_refresh(&g_game_set, allow_list(), 1, 1);
     int rc = route_del_default(g_gw);
     if (rc) { notify("Kill-Switch: Route liess sich nicht entfernen (Fehler %d)", -rc); g_has_gw = 0; return; }
@@ -1201,7 +1173,6 @@ static void net_up(void) {
   if (g_mode == 3) {                       /* mod.io-Ausnahmen wieder entfernen */
     int fail = 0;
     for (int k = 0; k < g_game_set.n; k++) if (host_route(RTM_DELETE, g_game_set.ip[k], 1)) fail++;
-    if (g_cf_on) cf_allow(0);
     ev("mod.io-Ausnahmen entfernt: %d Routen%s", g_game_set.n, fail ? ", mit Fehlern" : "");
     g_game_set.n = 0; g_mode = 2;          /* weiter wie Route-Modus: Standard-Route wieder eintragen */
   }
@@ -1422,12 +1393,14 @@ static void state_mod(sb_t *b, const char *id, const char *dir, int source, int 
   sb_addf(&f, "]");
   snprintf(p, sizeof p, "%s/logo.txt", dir);
   int has_logo = is_file(p);
+  snprintf(p, sizeof p, "%s/desc.txt", dir);
+  int has_desc = is_file(p);
   snprintf(p, sizeof p, "%s/Mods/.modio/mods/%s", g_download0, id);
   sb_addf(b, "%s{\"id\":\"%s\",\"name\":", *first ? "" : ",", id);
   sb_json(b, source ? name : "(nur im Spiel)");
-  sb_addf(b, ",\"size\":%lld,\"ps5\":%s,\"installed\":%s,\"source\":%s,\"logo\":%s,\"price\":\"%s\",\"files\":%s}",
+  sb_addf(b, ",\"size\":%lld,\"ps5\":%s,\"installed\":%s,\"source\":%s,\"logo\":%s,\"desc\":%s,\"price\":\"%s\",\"files\":%s}",
           total, ps5 ? "true" : "false", (is_dir(p) || was_installed(id)) ? "true" : "false",
-          source ? "true" : "false", has_logo ? "true" : "false", price, f.p);
+          source ? "true" : "false", has_logo ? "true" : "false", has_desc ? "true" : "false", price, f.p);
   free(f.p);
   *first = 0;
 }
@@ -1438,7 +1411,6 @@ static void api_state(int fd) {
   char p[1024];
   sb_t b = { 0 };
   int ks = ks_mode();
-  char mmf[16]; { char mp[400]; snprintf(mp, sizeof mp, "%s/mmflags", g_base); read_line(mp, mmf, sizeof mmf, "di"); if (!strcmp(mmf, "-")) mmf[0] = 0; }
   snprintf(p, sizeof p, "%s/mirror", g_base);
   int mi = is_file(p);
   snprintf(p, sizeof p, "%s/installed.txt", g_base);
@@ -1448,8 +1420,8 @@ static void api_state(int fd) {
   snprintf(p, sizeof p, "%s/last-sync.txt", g_base);
   struct stat rs;
   long long synced = stat(p, &rs) == 0 ? (long long)rs.st_mtime : 0;
-  sb_addf(&b, "{\"version\":\"" VERSION "\",\"running\":%s,\"killswitch\":%d,\"mmflags\":\"%s\",\"updateblock\":%s,\"mirror\":%s,\"sync\":%lld,\"mods\":[",
-          is_dir(g_download0) ? "true" : "false", ks, mmf, g_upd_on ? "true" : "false", mi ? "true" : "false", synced);
+  sb_addf(&b, "{\"version\":\"" VERSION "\",\"running\":%s,\"killswitch\":%d,\"updateblock\":%s,\"mirror\":%s,\"sync\":%lld,\"mods\":[",
+          is_dir(g_download0) ? "true" : "false", ks, g_upd_on ? "true" : "false", mi ? "true" : "false", synced);
   for (int si = 0; si <= 3; si++) {
     char root[700];
     if (si < 3) snprintf(root, sizeof root, "%s", g_sources[si]);
@@ -1643,6 +1615,17 @@ static void handle(int fd) {
     if (!okl) reply_text(fd, 400, "Ungueltige Logo-Adressen");
     else if (!is_dir(p)) reply_text(fd, 404, "Mod nicht in der Garage");
     else { snprintf(p, sizeof p, "%s/%s/logo.txt", g_src0, id); write_text(p, all); reply_text(fd, 200, "Logo gespeichert."); }
+  } else if (!strcmp(path, "/api/desc") && qget(q, "id", id, sizeof id) && valid_id(id)) {
+    static char sm[420], ds[2100];
+    qget(q, "s", sm, sizeof sm);
+    qget(q, "d", ds, sizeof ds);
+    snprintf(p, sizeof p, "%s/%s", g_src0, id);
+    if (!is_dir(p)) reply_text(fd, 404, "Mod nicht in der Garage");
+    else {
+      snprintf(p, sizeof p, "%s/%s/summary.txt", g_src0, id); write_text(p, sm);
+      snprintf(p, sizeof p, "%s/%s/desc.txt", g_src0, id); write_text(p, ds[0] ? ds : sm);
+      reply_text(fd, 200, "Beschreibung gespeichert.");
+    }
   } else if (!strcmp(path, "/api/name") && qget(q, "id", id, sizeof id) && valid_id(id)) {
     char nm[128], clean[80];
     qget(q, "name", nm, sizeof nm);
@@ -1686,14 +1669,6 @@ static void handle(int fd) {
       ev("Mod-Browser-Modus eingestellt: %s", v[0] == '0' ? "aus" : "an");
       if (v[0] == '0') net_up();
       else if (running) { net_up(); net_down(3); }
-    }
-    if (qget(q, "mmflags", v2, sizeof v2)) {      /* nur c d a i erlaubt */
-      char fl[8]; int n = 0;
-      for (size_t i = 0; v2[i] && n < 5; i++) if (strchr("di", v2[i]) && !memchr(fl, v2[i], (size_t)n)) fl[n++] = v2[i];
-      fl[n] = 0;
-      char fp[512]; snprintf(fp, sizeof fp, "%s/mmflags", g_base);
-      write_text(fp, n ? fl : "-");
-      ev("Test-Schalter gespeichert: %s (gilt ab dem naechsten Spielstart)", n ? fl : "(keine)");
     }
     if (qget(q, "addhost", v2, sizeof v2)) {      /* einzelnen erlaubten Host anhaengen (z. B. g-<ID>.modapi.io), doppelt nie */
       int okh = v2[0] != 0 && strlen(v2) < 90;

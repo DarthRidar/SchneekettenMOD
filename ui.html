@@ -85,11 +85,8 @@ pre{white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,monos
 
 <div class="card"><h2>Einstellungen</h2><div class="row">
 <button id="ks"></button><button id="mi"></button></div>
-<div class="sub" style="margin-top:10px"><b>Update-Schutz</b> ist immer aktiv: Die PS5-Firmware-Update-Server sind dauerhaft gesperrt (siehe „Ereignisse“). Andere PSN-Dienste, Internet und Heimnetz bleiben unberührt.<br><br><b>Mod-Browser-Modus</b> (Standard AN): Solange SnowRunner läuft, ist für das Spiel das Internet aus (Standard-Route entfernt) – nur mod.io samt Bild-/Download-Servern und DNS bleibt erreichbar. So gibt das Spiel den Mod-Browser frei und lädt trotzdem Bilder. Heimnetz und diese Oberfläche bleiben erreichbar. Nach dem Spiel wird die Route automatisch wieder eingetragen.<br>Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div>
-<h3>Test-Schalter für den Mod-Browser-Modus (gilt ab dem nächsten Spielstart)</h3>
-<div class="row" id="mmf"></div>
-<div class="sub" style="margin-top:6px">Zum Eingrenzen, wenn der Mod-Browser nach ein paar Sekunden schließt oder Bilder fehlen: einzelne Zugriffe abschalten. <b>Cloudflare</b> = alle mod.io-Adressen, <b>DNS</b> = öffentliche DNS-Server, <b>API</b> = mod.io-Server (Anmeldung/Abfragen), <b>Bilder</b> = Bild-/Download-Server.</div>
-<h3>Zusätzlich erlaubte Hosts für „Internet aus, mod.io erlaubt“ (kommagetrennt; mod.io, Bild- und Download-Server sind fest eingebaut)</h3>
+<div class="sub" style="margin-top:10px"><b>Update-Schutz</b> ist immer aktiv: Die PS5-Firmware-Update-Server sind dauerhaft gesperrt (siehe „Ereignisse“). Andere PSN-Dienste, Internet und Heimnetz bleiben unberührt.<br><br><b>Mod-Browser-Modus</b> (Standard AN): Solange SnowRunner läuft, ist für das Spiel das Internet aus (Standard-Route entfernt), damit es den Mod-Browser freigibt. Erreichbar bleiben nur die mod.io-Bild-Server und öffentliche DNS-Server, damit Bilder erscheinen; die mod.io-Anmeldung bleibt gesperrt (sonst wirft das Spiel zum Startbildschirm). Bilder und Beschreibungen der Mods holt diese Seite bei mod.io (API-Key nötig) und legt sie für den Mod-Browser ab. Nach dem Spiel wird die Route automatisch wieder eingetragen.<br>Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div>
+<h3>Zusätzlich erlaubte Hosts im Mod-Browser-Modus (kommagetrennt, normalerweise leer)</h3>
 <div class="row"><input type="text" id="bh" style="flex:1;min-width:200px;max-width:420px"><button id="bhs">Speichern</button></div></div>
 
 <div class="card"><h2>Letzter Spielstart</h2><div class="sub" style="margin-bottom:10px">Was beim Start von SnowRunner eingespielt wurde (<b>last-sync.txt</b>). „Ereignisse“ (<b>events.log</b>) zeigt Start, Spielende, Netzwerk-Schritte und ob der letzte Lauf abgebrochen wurde. Alles in <b>/data/SchneekettenMOD/</b>.</div><pre id="rep">lade…</pre><div class="row" style="margin-top:10px"><button id="ev">Ereignisse anzeigen</button><button id="dg">Diagnose anzeigen (Mod-Ordner des Spiels)</button></div><pre id="evt" style="display:none;margin-top:10px"></pre><pre id="dgt" style="display:none;margin-top:10px"></pre></div>
@@ -216,7 +213,6 @@ function render(){
   $('pill').lastElementChild.textContent=S.running?'SnowRunner läuft':'Bereit';
   if(S.sync!==lastSync){lastSync=S.sync;fetch('/api/report').then(r=>r.text()).then(t=>{$('rep').textContent=t}).catch(()=>{});}
   $('ks').textContent='Mod-Browser-Modus: '+(S.killswitch?'AN':'AUS');$('ks').className=S.killswitch?'sel':'';
-  {const F=S.mmflags||'';$('mmf').innerHTML=[['c','Cloudflare'],['d','DNS'],['a','API'],['i','Bilder']].map(([k,n])=>`<button class="${F.includes(k)?'sel':''}" onclick="mmFlag('${k}')">${n}: ${F.includes(k)?'AN':'AUS'}</button>`).join('');}
   $('mi').textContent='Spiegeln: '+(S.mirror?'AN':'AUS');$('mi').className=S.mirror?'sel':'';
   const j=JSON.stringify(S);if(j===last)return;last=j;
   $('inbox').innerHTML=S.inbox.map((z,i)=>`<button class="${src&&src.inbox&&src.inbox.path===z.path?'sel':''}" onclick="pickInbox(${i})">📦 ${esc(z.name)} · ${hs(z.size)}</button>`).join('')+
@@ -232,7 +228,6 @@ ${m.source?`<button onclick="togglePrice('${m.id}','${m.price}')">Preis</button>
 ${open===m.id?`<div id="p_${m.id}" style="margin-top:12px"></div>`:''}</div>`).join('');
   if(open)redraw(open);fillLogos();
 }
-function mmFlag(k){const F=S.mmflags||'';const n=F.includes(k)?F.replace(k,''):F+k;post('/api/set?mmflags='+encodeURIComponent(n||'-'))}
 async function load(force){try{S=await(await fetch('/api/state')).json();if(force)last='';render();checkUpdate();}
   catch(e){$('pill').className='pill';$('pill').lastElementChild.textContent='keine Verbindung';}}
 /* Update-Hinweis: vergleicht mit der Datei VERSION auf GitHub (braucht Internet im Browser) */
@@ -270,19 +265,26 @@ $('quit').onclick=async()=>{const b=$('quit');
 
 /* Bilder der Garage-Mods: per Mod-ID bei mod.io nachschlagen (braucht API-Key), Ergebnis im Browser merken */
 let logoQ=Promise.resolve();
-function logoCache(){try{return JSON.parse(localStorage.getItem('mio_logos2')||'{}')}catch(e){return{}}}
+function logoCache(){try{return JSON.parse(localStorage.getItem('mio_info')||'{}')}catch(e){return{}}}
 const logoPost=(id,L)=>fetch('/api/logo?id='+id+'&f='+encodeURIComponent(L.filename||'logo.png')+'&o='+encodeURIComponent(L.original||L.thumb_1280x720)+'&a='+encodeURIComponent(L.thumb_320x180)+'&b='+encodeURIComponent(L.thumb_640x360||L.thumb_320x180)+'&c='+encodeURIComponent(L.thumb_1280x720||L.thumb_320x180),{method:'POST'});
-function fillLogos(){const c=logoCache();let posted=0;
-  for(const im of document.querySelectorAll('img.logo[data-mid]')){const id=im.dataset.mid;const mod=S&&S.mods.find(x=>x.id===id);
-    const needPost=mod&&mod.source&&!mod.logo;
-    if(c[id]&&c[id].thumb_320x180){if(!im.getAttribute('src'))im.src=c[id].thumb_320x180;
-      if(needPost){logoPost(id,c[id]).then(()=>{posted++;S.mods.find(x=>x.id===id).logo=true}).catch(()=>{})}continue}
-    if(c[id]===0||!$('mkey').value.trim())continue;
+const descPost=(id,I)=>fetch('/api/desc?id='+id+'&s='+encodeURIComponent((I.summary||'').slice(0,300))+'&d='+encodeURIComponent((I.desc||'').slice(0,1500)),{method:'POST'});
+async function pushInfo(id,I){const mod=S&&S.mods.find(x=>x.id===id);if(!mod||!mod.source)return false;let did=false;
+  if(!mod.logo&&I.logo&&I.logo.thumb_320x180){await logoPost(id,I.logo);mod.logo=true;did=true}
+  if(!mod.desc&&(I.summary||I.desc)){await descPost(id,I);mod.desc=true;did=true}
+  return did}
+function fillLogos(){const c=logoCache();
+  for(const im of document.querySelectorAll('img.logo[data-mid]')){const id=im.dataset.mid;
+    const I=c[id];
+    if(I){if(I.logo&&I.logo.thumb_320x180&&!im.getAttribute('src'))im.src=I.logo.thumb_320x180;
+      logoQ=logoQ.then(async()=>{try{if(await pushInfo(id,I)&&S&&S.running)fetch('/api/sync',{method:'POST'}).catch(()=>{})}catch(e){}});continue}
+    if(!$('mkey').value.trim())continue;
     logoQ=logoQ.then(async()=>{try{
       if(!mio.gid){const g=await mioGet('/games','&name_id=snowrunner');if(g.data&&g.data.length)mio.gid=g.data[0].id}
-      const m=await mioGet('/games/'+mio.gid+'/mods/'+id,'');const L=m.logo;
-      const cc=logoCache();cc[id]=(L&&L.thumb_320x180)?L:0;try{localStorage.setItem('mio_logos2',JSON.stringify(cc))}catch(e){}
-      if(L&&L.thumb_320x180){im.src=L.thumb_320x180;if(needPost){await logoPost(id,L);if(S&&S.running)fetch('/api/sync',{method:'POST'}).catch(()=>{})}}
+      const m=await mioGet('/games/'+mio.gid+'/mods/'+id,'');
+      const info={logo:(m.logo&&m.logo.thumb_320x180)?m.logo:null,summary:m.summary||'',desc:m.description_plain||m.summary||''};
+      const cc=logoCache();cc[id]=info;try{localStorage.setItem('mio_info',JSON.stringify(cc))}catch(e){}
+      if(info.logo)im.src=info.logo.thumb_320x180;
+      if(await pushInfo(id,info)&&S&&S.running)fetch('/api/sync',{method:'POST'}).catch(()=>{});
       }catch(e){}});}}
 /* ---- mod.io direkt (Browser -> api.mod.io), nur PS5-Mods ---- */
 const MIO='https://api.mod.io/v1';let mio={gid:null,off:0,more:false};
