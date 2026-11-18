@@ -281,7 +281,7 @@ function fillLogos(){const c=logoCache();
     logoQ=logoQ.then(async()=>{try{
       if(!mio.gid){const g=await mioGet('/games','&name_id=snowrunner');if(g.data&&g.data.length)mio.gid=g.data[0].id}
       const m=await mioGet('/games/'+mio.gid+'/mods/'+id,'');
-      const info={logo:(m.logo&&m.logo.thumb_320x180)?m.logo:null,summary:m.summary||'',desc:m.description_plain||m.summary||''};
+      const info={logo:(m.logo&&m.logo.thumb_320x180)?m.logo:null,summary:m.summary||'',desc:m.description_plaintext||m.summary||''};
       const cc=logoCache();cc[id]=info;try{localStorage.setItem('mio_info',JSON.stringify(cc))}catch(e){}
       if(info.logo)im.src=info.logo.thumb_320x180;
       if(await pushInfo(id,info)&&S&&S.running)fetch('/api/sync',{method:'POST'}).catch(()=>{});

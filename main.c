@@ -663,7 +663,7 @@ static int sync_mod(const char *srcdir, const char *dstdir, const char *id, int 
     if (f) { n = fread(tmp, 1, 2000, f); tmp[n] = 0; fclose(f); json_esc(ds, sizeof ds, tmp); }
     if (!ds[0]) snprintf(ds, sizeof ds, "Offline mod.io pack");
     if (!sm[0]) snprintf(sm, sizeof sm, "%s", ds);
-    jn += (size_t)snprintf(json + jn, sizeof json - jn, "\"summary\":\"%s\",\"description\":\"%s\",\"description_plain\":\"%s\",", sm, ds, ds);
+    jn += (size_t)snprintf(json + jn, sizeof json - jn, "\"summary\":\"%s\",\"description\":\"%s\",\"description_plaintext\":\"%s\",", sm, ds, ds);
   }
   jn += (size_t)snprintf(json + jn, sizeof json - jn, "\"date_added\":%lld,\"date_updated\":%lld,\"date_live\":%lld", now_s, now_s, now_s);
   {
