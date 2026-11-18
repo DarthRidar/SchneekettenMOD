@@ -85,8 +85,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,monos
 
 <div class="card"><h2>Einstellungen</h2><div class="row">
 <button id="ks"></button><button id="mi"></button></div>
-<div class="sub" style="margin-top:10px"><b>Update-Schutz</b> ist immer aktiv: Die PS5-Firmware-Update-Server sind dauerhaft gesperrt (siehe „Ereignisse“). Andere PSN-Dienste, Internet und Heimnetz bleiben unberührt.<br><br>Kill-Switch (experimentell, Standard AUS), solange SnowRunner läuft: <b>Internet aus, mod.io erlaubt</b> entfernt die Standard-Route (das Spiel zeigt den Mod-Browser), trägt aber Host-Routen für mod.io und dessen Bild-/Download-Server ein, damit Bilder und Downloads im Mod-Browser funktionieren. <b>Nur Internet aus</b> entfernt nur die Standard-Route: kein Internet, aber Heimnetz und diese Oberfläche bleiben erreichbar. Nach dem Spiel wird die Route automatisch wieder eingetragen. (Die frühere Stufe „Netzwerk aus“ ist entfernt – die PS5 bekam danach keine IP-Adresse zurück.)
-Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div>
+<div class="sub" style="margin-top:10px"><b>Update-Schutz</b> ist immer aktiv: Die PS5-Firmware-Update-Server sind dauerhaft gesperrt (siehe „Ereignisse“). Andere PSN-Dienste, Internet und Heimnetz bleiben unberührt.<br><br><b>Mod-Browser-Modus</b> (Standard AN): Solange SnowRunner läuft, ist für das Spiel das Internet aus (Standard-Route entfernt) – nur mod.io samt Bild-/Download-Servern und DNS bleibt erreichbar. So gibt das Spiel den Mod-Browser frei und lädt trotzdem Bilder. Heimnetz und diese Oberfläche bleiben erreichbar. Nach dem Spiel wird die Route automatisch wieder eingetragen.<br>Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div>
 <h3>Zusätzlich erlaubte Hosts für „Internet aus, mod.io erlaubt“ (kommagetrennt; mod.io, Bild- und Download-Server sind fest eingebaut)</h3>
 <div class="row"><input type="text" id="bh" style="flex:1;min-width:200px;max-width:420px"><button id="bhs">Speichern</button></div></div>
 
@@ -213,7 +212,7 @@ function render(){
   $('ver').textContent='v'+S.version;$('pill').className='pill'+(S.running?' on':'');
   $('pill').lastElementChild.textContent=S.running?'SnowRunner läuft':'Bereit';
   if(S.sync!==lastSync){lastSync=S.sync;fetch('/api/report').then(r=>r.text()).then(t=>{$('rep').textContent=t}).catch(()=>{});}
-  $('ks').textContent='Kill-Switch: '+['AUS','Nur Internet aus','Nur Internet aus','Internet aus, mod.io erlaubt'][S.killswitch||0];$('ks').className=S.killswitch?'sel':'';
+  $('ks').textContent='Mod-Browser-Modus: '+(S.killswitch?'AN':'AUS');$('ks').className=S.killswitch?'sel':'';
   $('mi').textContent='Spiegeln: '+(S.mirror?'AN':'AUS');$('mi').className=S.mirror?'sel':'';
   const j=JSON.stringify(S);if(j===last)return;last=j;
   $('inbox').innerHTML=S.inbox.map((z,i)=>`<button class="${src&&src.inbox&&src.inbox.path===z.path?'sel':''}" onclick="pickInbox(${i})">📦 ${esc(z.name)} · ${hs(z.size)}</button>`).join('')+
@@ -252,7 +251,7 @@ function nav(e){
   if(best){best.focus();best.scrollIntoView({block:'nearest'});e.preventDefault()}
 }
 if(typeof document!=='undefined'&&$('mid')){
-$('ks').onclick=()=>post('/api/set?killswitch='+[3,0,0,2][S.killswitch||0]);
+$('ks').onclick=()=>post('/api/set?killswitch='+(S.killswitch?0:1));
 $('mi').onclick=()=>post('/api/set?mirror='+(S.mirror?0:1));
 $('sync').onclick=()=>post('/api/sync');
 $('ev').onclick=async()=>{const e=$('evt');e.style.display='block';e.textContent='lade…';try{e.textContent=await(await fetch('/api/events')).text();e.scrollTop=e.scrollHeight}catch(x){e.textContent='Fehler: '+x.message}};

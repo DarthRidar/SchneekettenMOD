@@ -1163,13 +1163,12 @@ static int block_refresh(blockset_t *bs, const char *const *b, int e, int a) { (
 static void upd_on(void) { g_upd_on = 1; notify("(Update-Schutz nur auf der PS5)"); }
 #endif
 
-/* killswitch-Datei: "1" = Schnittstellen aus (unzuverlaessig, nur per API), sonst = nur Route weg. Rueckgabe 0 = aus. */
+/* Mod-Browser-Modus: standardmaessig immer an = "Internet aus, mod.io erlaubt" (Modus 3), solange das Spiel laeuft.
+ * Abschalten nur ueber die Datei "nokillswitch" (Knopf in der Oberflaeche). Alte killswitch-Dateien werden ignoriert. */
 static int ks_mode(void) {
-  char p[400], v[8];
-  snprintf(p, sizeof p, "%s/killswitch", g_base);
-  if (!is_file(p)) return 0;
-  read_line(p, v, sizeof v, "2");
-  return v[0] == '1' ? 1 : v[0] == '3' ? 3 : 2;   /* leere Datei (alte Versionen) und alles Unbekannte = "Nur Internet aus" */
+  char p[400];
+  snprintf(p, sizeof p, "%s/nokillswitch", g_base);
+  return is_file(p) ? 0 : 3;
 }
 static const char *ks_name(int m) { return m == 3 ? "Internet aus, mod.io erlaubt" : m == 2 ? "Route" : m == 1 ? "Schnittstellen" : "aus"; }
 
@@ -1569,12 +1568,10 @@ static void handle(int fd) {
                "Aus der Garage geloescht. Im Spiel wird er entfernt, wenn 'Spiegeln' an ist.");
   } else if (!strcmp(path, "/api/set")) {
     if (qget(q, "killswitch", v, sizeof v)) {
-      char kp[512];
-      snprintf(kp, sizeof kp, "%s/killswitch", g_base);
-      if (v[0] == '1' || v[0] == '2' || v[0] == '3') write_text(kp, v); else unlink(kp);
-      ev("Kill-Switch eingestellt: %s", ks_name(ks_mode()));
+      touch_or_rm("nokillswitch", v[0] == '0');
+      ev("Mod-Browser-Modus eingestellt: %s", v[0] == '0' ? "aus" : "an");
       if (v[0] == '0') net_up();
-      else if (running) { net_up(); net_down(ks_mode()); }
+      else if (running) { net_up(); net_down(3); }
     }
     if (qget(q, "addhost", v2, sizeof v2)) {      /* einzelnen erlaubten Host anhaengen (z. B. g-<ID>.modapi.io), doppelt nie */
       int okh = v2[0] != 0 && strlen(v2) < 90;
@@ -1680,6 +1677,7 @@ int main(void) {
     else if (!strncmp(prev, "sauber", 6)) ev("v" VERSION " Start. Voriger Lauf: sauber beendet (%s)", prev + 6);
     else ev("v" VERSION " Start. Voriger Lauf: ABGEBROCHEN, zuletzt aktiv %s", prev);
   }
+  { char lk[400]; snprintf(lk, sizeof lk, "%s/killswitch", g_base); unlink(lk); }   /* alte Modi entfernt */
   setsid();   /* eigene Sitzung: Signale an die Prozessgruppe des Spiels/Starters erreichen uns nicht */
 
   char title[32] = "PPSA04930", p[512];
