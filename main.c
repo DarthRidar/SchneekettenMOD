@@ -15,7 +15,8 @@
  *   inbox/ (ZIPs)     Mod-ZIPs zum Importieren (ebenso USB-Stick: / und /SchneekettenMOD/)
  *   mods/<ID>/       Garage: *.pak, name.txt, price.txt
  *   title.txt        andere Title-ID (Standard: PPSA04930)
- *   killswitch       Datei vorhanden = aktiv: Inhalt "1" Schnittstellen aus, "2" nur Standard-Route weg (experimentell)
+ *   killswitch       Datei vorhanden = aktiv: "1" Schnittstellen aus, "2" nur Standard-Route weg, "3" nur bestimmte Hosts sperren (gezielt, empfohlen)
+ *   blockhosts.txt   Hostnamen (je Zeile) fuer Modus "3"; Standard: api.mod.io, mod.io
  *   events.log       Ereignisprotokoll (Start/Spielende/Netzwerk/Signale/Abbruch-Erkennung)
  *   alive.txt        Lebenszeichen alle 10 s bzw. "sauber ..." nach regulaerem Ende
  *   mirror           vorhanden = im Spiel löschen, was nicht in der Garage ist
@@ -51,6 +52,7 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <net/route.h>
+#include <netdb.h>
 #include <sys/ioctl.h>
 #include <sys/sockio.h>
 #include <sys/sysctl.h>
@@ -842,7 +844,84 @@ static int route_msg(int type, struct in_addr gw) {
 static int route_add_default(struct in_addr gw) { return route_msg(RTM_ADD, gw); }
 static int route_del_default(struct in_addr gw) { return route_msg(RTM_DELETE, gw); }
 
-static int g_mode;   /* 1 = Schnittstellen abschalten, 2 = nur Standard-Route entfernen */
+static int g_mode;   /* 1 = Schnittstellen abschalten, 2 = nur Standard-Route entfernen, 3 = nur einzelne Hosts sperren */
+
+/* Modus 3: Gezielte Sperre. Fuer die Ziel-IPs bestimmter Hosts (Standard: mod.io) wird eine
+ * Reject-Host-Route auf Loopback eingetragen. Alles andere (Heimnetz, Internet, andere
+ * Payloads, PSN) bleibt unberuehrt - es werden weder Schnittstellen noch die Standard-Route angefasst. */
+#define MAX_BLOCK 96
+static struct in_addr g_blocked[MAX_BLOCK];
+static int g_nblocked;
+
+static int host_route(int type, struct in_addr ip) {
+  int s = socket(PF_ROUTE, SOCK_RAW, AF_INET);
+  if (s < 0) return -1;
+  struct { struct rt_msghdr h; struct sockaddr_in dst, gw; } m;
+  memset(&m, 0, sizeof m);
+  m.h.rtm_msglen = sizeof m;
+  m.h.rtm_version = RTM_VERSION;
+  m.h.rtm_type = type;
+  m.h.rtm_flags = RTF_UP | RTF_HOST | RTF_REJECT | RTF_STATIC;
+  m.h.rtm_addrs = RTA_DST | RTA_GATEWAY;
+  m.h.rtm_pid = getpid();
+  m.h.rtm_seq = 2;
+  m.dst.sin_len = m.gw.sin_len = sizeof(struct sockaddr_in);
+  m.dst.sin_family = m.gw.sin_family = AF_INET;
+  m.dst.sin_addr = ip;
+  m.gw.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  ssize_t rc = write(s, &m, sizeof m);
+  int err = errno;
+  close(s);
+  return (rc == (ssize_t)sizeof m || (type == RTM_ADD && err == EEXIST) || (type == RTM_DELETE && err == ESRCH)) ? 0 : -(err ? err : 1);
+}
+
+/* Hostliste: blockhosts.txt (je Zeile ein Name), sonst Standard */
+static int load_blockhosts(char hosts[][96], int max) {
+  char p[400];
+  int n = 0;
+  snprintf(p, sizeof p, "%s/blockhosts.txt", g_base);
+  FILE *f = fopen(p, "r");
+  if (f) {
+    char line[160];
+    while (n < max && fgets(line, sizeof line, f)) {
+      char *a = line;
+      while (*a == ' ' || *a == '\t') a++;
+      size_t l = strlen(a);
+      while (l && (a[l - 1] == '\n' || a[l - 1] == '\r' || a[l - 1] == ' ')) a[--l] = 0;
+      if (!l || a[0] == '#' || l >= 96) continue;
+      snprintf(hosts[n++], 96, "%s", a);
+    }
+    fclose(f);
+  }
+  if (!n) { snprintf(hosts[0], 96, "api.mod.io"); snprintf(hosts[1], 96, "mod.io"); n = 2; }
+  return n;
+}
+
+/* Hosts neu aufloesen und neue IPs sperren (CDN-Adressen wechseln). Rueckgabe: Anzahl neu gesperrter IPs. */
+static int block_refresh(void) {
+  char hosts[16][96];
+  int nh = load_blockhosts(hosts, 16), added = 0;
+  for (int h = 0; h < nh; h++) {
+    struct addrinfo hints, *res = NULL, *a;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(hosts[h], NULL, &hints, &res) || !res) { ev("Sperre: %s nicht aufloesbar", hosts[h]); continue; }
+    for (a = res; a; a = a->ai_next) {
+      struct in_addr ip = ((struct sockaddr_in *)a->ai_addr)->sin_addr;
+      int k;
+      for (k = 0; k < g_nblocked; k++) if (g_blocked[k].s_addr == ip.s_addr) break;
+      if (k < g_nblocked || g_nblocked >= MAX_BLOCK) continue;
+      int rc = host_route(RTM_ADD, ip);
+      char ips[24];
+      inet_ntop(AF_INET, &ip, ips, sizeof ips);
+      ev("Sperre %s (%s): %s", hosts[h], ips, rc ? "FEHLER" : "ok");
+      if (!rc) { g_blocked[g_nblocked++] = ip; added++; }
+    }
+    freeaddrinfo(res);
+  }
+  return added;
+}
 
 /* Kurzbeschreibung des Netzwerkzustands: "eth0=10.0.0.5 gw=10.0.0.1" */
 static void net_snapshot(char *out, size_t n) {
@@ -872,6 +951,14 @@ static void net_snapshot(char *out, size_t n) {
 static void net_down(int mode) {
   struct ifaddrs *ifa, *i;
   if (g_mode) return;                      /* schon abgeschaltet */
+  if (mode == 3) {                         /* gezielt: nur die Ziel-IPs der Hostliste */
+    g_nblocked = 0;
+    block_refresh();
+    if (!g_nblocked) { notify("Gezielte Sperre: kein Host konnte gesperrt werden (siehe Ereignisse)"); return; }
+    g_mode = 3;
+    notify("Gezielte Sperre aktiv: nur mod.io-Hosts gesperrt (%d IPs), alles andere bleibt online", g_nblocked);
+    return;
+  }
   if (mode == 2) {                         /* Route-Modus: Schnittstellen bleiben an, nur die Standard-Route faellt weg */
     g_has_gw = !find_default_gw(&g_gw);
     if (!g_has_gw) { notify("Kill-Switch (Route): keine Standard-Route gefunden"); return; }
@@ -907,6 +994,14 @@ static void net_down(int mode) {
   if (!ok) g_ndown = 0; else g_mode = 1;
 }
 static void net_up(void) {
+  if (g_mode == 3) {                       /* gesperrte Host-Routen wieder entfernen */
+    int fail = 0;
+    for (int k = 0; k < g_nblocked; k++) if (host_route(RTM_DELETE, g_blocked[k])) fail++;
+    ev("Sperre aufgehoben: %d Routen entfernt%s", g_nblocked, fail ? ", mit Fehlern" : "");
+    g_nblocked = 0; g_mode = 0;
+    notify("Gezielte Sperre aufgehoben");
+    return;
+  }
   if (g_mode == 2) {                       /* nur die Route wieder eintragen */
     int rc = -1;
     for (int t = 0; t < 10 && rc; t++) { rc = route_add_default(g_gw); if (rc) sleep(1); }
@@ -952,6 +1047,8 @@ static void net_up(void) {
 static void net_snapshot(char *out, size_t n) { snprintf(out, n, "(nur PS5)"); }
 static void net_down(int mode) { (void)mode; notify("(Kill-Switch nur auf der PS5)"); }
 static void net_up(void) {}
+static int block_refresh(void) { return 0; }
+static int g_mode;
 #endif
 
 /* killswitch-Datei: "1" = Schnittstellen aus (unzuverlaessig, nur per API), sonst = nur Route weg. Rueckgabe 0 = aus. */
@@ -960,8 +1057,9 @@ static int ks_mode(void) {
   snprintf(p, sizeof p, "%s/killswitch", g_base);
   if (!is_file(p)) return 0;
   read_line(p, v, sizeof v, "2");
-  return v[0] == '1' ? 1 : 2;   /* leere Datei (alte Versionen) und alles Unbekannte = "Nur Internet aus" */
+  return v[0] == '1' ? 1 : v[0] == '3' ? 3 : 2;   /* leere Datei (alte Versionen) und alles Unbekannte = "Nur Internet aus" */
 }
+static const char *ks_name(int m) { return m == 3 ? "Nur mod.io gesperrt" : m == 2 ? "Route" : m == 1 ? "Schnittstellen" : "aus"; }
 
 /* ------------------------------------------------------------ Import aus ZIP */
 static int import_zip(const char *zippath, const char *id, char *msg, size_t mn) {
@@ -1253,7 +1351,7 @@ static void handle(int fd) {
   char *q = strchr(path, '?');
   if (q) *q++ = 0;
   int post = !strcmp(method, "POST");
-  char id[32], v[16], p[1024], msg[256];
+  char id[32], v[16], v2[300], p[1024], msg[256];
 
   if (!strcmp(path, "/") && !post) { reply(fd, 200, "text/html; charset=utf-8", ui_html, ui_html_len); return; }
   if (!strcmp(path, "/api/state")) { pthread_mutex_lock(&g_lock); api_state(fd); pthread_mutex_unlock(&g_lock); return; }
@@ -1270,6 +1368,16 @@ static void handle(int fd) {
     size_t en = fread(eb, 1, sizeof eb - 1, ef);
     fclose(ef);
     reply(fd, 200, "text/plain; charset=utf-8", eb, en);
+    return;
+  }
+  if (!strcmp(path, "/api/blockhosts") && !post) {   /* Hostliste fuer die gezielte Sperre */
+    char hp[400], hb[512];
+    snprintf(hp, sizeof hp, "%s/blockhosts.txt", g_base);
+    FILE *hf = fopen(hp, "rb");
+    size_t hn = hf ? fread(hb, 1, sizeof hb - 1, hf) : 0;
+    if (hf) fclose(hf);
+    if (!hn) { snprintf(hb, sizeof hb, "api.mod.io\nmod.io\n"); hn = strlen(hb); }
+    reply(fd, 200, "text/plain; charset=utf-8", hb, hn);
     return;
   }
   if (!strcmp(path, "/api/diag") && !post) {
@@ -1351,10 +1459,23 @@ static void handle(int fd) {
     if (qget(q, "killswitch", v, sizeof v)) {
       char kp[512];
       snprintf(kp, sizeof kp, "%s/killswitch", g_base);
-      if (v[0] == '1' || v[0] == '2') write_text(kp, v[0] == '2' ? "2" : "1"); else unlink(kp);
-      ev("Kill-Switch eingestellt: %s", v[0] == '2' ? "Route" : v[0] == '1' ? "Schnittstellen" : "aus");
+      if (v[0] == '1' || v[0] == '2' || v[0] == '3') write_text(kp, v); else unlink(kp);
+      ev("Kill-Switch eingestellt: %s", ks_name(ks_mode()));
       if (v[0] == '0') net_up();
-      else if (running) { net_up(); net_down(v[0] == '2' ? 2 : 1); }
+      else if (running) { net_up(); net_down(ks_mode()); }
+    }
+    if (qget(q, "blockhosts", v2, sizeof v2)) {   /* Komma-getrennt -> blockhosts.txt, nur Hostname-Zeichen */
+      char out[400]; size_t j = 0;
+      for (size_t i = 0; v2[i] && j + 2 < sizeof out; i++) {
+        unsigned char c = (unsigned char)v2[i];
+        if (isalnum(c) || c == '.' || c == '-') out[j++] = (char)c;
+        else if ((c == ',' || c == ' ' || c == ';') && j && out[j - 1] != '\n') out[j++] = '\n';
+      }
+      out[j] = 0;
+      char hp[512];
+      snprintf(hp, sizeof hp, "%s/blockhosts.txt", g_base);
+      if (j) write_text(hp, out); else unlink(hp);
+      ev("Sperr-Hosts gespeichert");
     }
     if (qget(q, "mirror", v, sizeof v)) touch_or_rm("mirror", v[0] == '1');
     reply_text(fd, 200, "Gespeichert.");
@@ -1456,7 +1577,7 @@ int main(void) {
   signal(SIGABRT, on_crash);
 
   int running = 0;
-  time_t last_dump = 0, last_alive = 0;
+  time_t last_dump = 0, last_alive = 0, last_block = 0;
   while (!g_quit) {
     if (g_sig) { int sg = g_sig; g_sig = 0; ev("Signal %d empfangen%s", sg, (sg == SIGHUP) ? " (ignoriert)" : ""); }
     if (time(NULL) - last_alive >= 10) {
@@ -1472,7 +1593,7 @@ int main(void) {
     pthread_mutex_lock(&g_lock);
     int now = is_dir(g_download0);
     if (now && !running) {
-      ev("SnowRunner gestartet (Kill-Switch: %s)", ks_mode() == 2 ? "Route" : ks_mode() == 1 ? "Schnittstellen" : "aus");
+      ev("SnowRunner gestartet (Kill-Switch: %s)", ks_name(ks_mode()));
       { char sn[200]; net_snapshot(sn, sizeof sn); ev("Netz vorher: %s", sn); }
       if (ks_mode()) { net_down(ks_mode()); char sn[200]; net_snapshot(sn, sizeof sn); ev("Netz nach Kill-Switch: %s", sn); }
       sync_all(g_download0, NULL, 0);
@@ -1484,6 +1605,7 @@ int main(void) {
     }
     running = now;
     pthread_mutex_unlock(&g_lock);
+    if (running && g_mode == 3 && time(NULL) - last_block >= 60) { pthread_mutex_lock(&g_lock); block_refresh(); pthread_mutex_unlock(&g_lock); last_block = time(NULL); }
     if (running && time(NULL) - last_dump >= 20) { dump_tree(); last_dump = time(NULL); }
     if (getenv("SCHNEEKETTENMOD_ONCE")) break;
     for (int i = 0; i < 20 && !g_quit; i++) usleep(100000);

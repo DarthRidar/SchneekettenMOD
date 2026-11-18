@@ -17,6 +17,8 @@ mit eingebauter Weboberfläche auf Port **9478**.
 - Warnt bei Mods ohne PS5-Texturen (`playstation_5.pak`) – die erscheinen im Spiel schwarz
 - Android-App (`android/`), die die Oberfläche am Handy öffnet
 - Update-Hinweis in der Oberfläche (vergleicht mit der Datei `VERSION` in diesem Repository)
+- **Gezielte Sperre** („Nur mod.io gesperrt“, experimentell): sperrt nur die Server-Adressen aus `/data/SchneekettenMOD/blockhosts.txt` (Standard: `api.mod.io`, `mod.io`) per Reject-Host-Route. Internet, Heimnetz und andere Payloads bleiben unberührt; die Adressen werden minütlich neu aufgelöst und nach dem Spiel wieder freigegeben. Eine echte Sperre nur für den Spielprozess ist ohne Kernel-Eingriff nicht möglich – diese Variante sperrt nach Zieladresse, nicht nach Prozess
+- **mod.io durchsuchen**: Die Oberfläche fragt mod.io direkt aus dem Browser ab (eigener kostenloser API-Key, nur im Browser gespeichert), zeigt nur Mods mit PS5-Dateien und lädt sie per Knopfdruck in die Garage – ohne PSN und ohne Spiel
 - Experimenteller Kill-Switch (Standard: aus): „Nur Internet aus“ (Standard-Route entfernen, Heimnetz bleibt erreichbar) oder „Netzwerk aus“ (Schnittstellen abschalten). Nach dem Spiel wird alles automatisch wiederhergestellt
 - Läuft dauerhaft im Hintergrund, bis in der Oberfläche **Beenden** gedrückt wird (beim Beenden wird das Netzwerk wieder eingeschaltet)
 - Protokoll des letzten Spielstarts in der Oberfläche (`/data/SchneekettenMOD/last-sync.txt`): pro Mod kopiert / übersprungen / Warnungen

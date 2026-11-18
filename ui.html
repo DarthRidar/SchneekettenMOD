@@ -56,6 +56,12 @@ pre{white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,monos
 <div class="pill" id="pill"><b></b><span>verbinde…</span></div>
 </header>
 
+<div class="card"><h2>mod.io durchsuchen (PS5)</h2>
+<div class="sub" style="margin-bottom:10px">Direkt zu mod.io, ohne PSN und ohne Spiel: Diese Seite fragt mod.io aus <b>deinem Browser</b> ab (Handy/PC mit Internet) und zeigt nur Mods mit PS5-Dateien. „In die Garage“ lädt den Mod und legt ihn hier ab. Dafür wird ein kostenloser <b>API-Key</b> (mod.io → Profil → API-Zugang) gebraucht; er bleibt nur in diesem Browser gespeichert.</div>
+<input type="text" id="mkey" placeholder="mod.io API-Key" style="width:100%;max-width:420px">
+<div class="row" style="margin-top:10px"><input type="text" id="mq" placeholder="Suche (z. B. IX 3880)" style="flex:1;min-width:160px;max-width:300px"><button class="pri" id="mgo">Suchen</button><button id="mmore" style="display:none">Mehr laden</button></div>
+<div id="mres" style="margin-top:12px" class="sub"></div></div>
+
 <div class="card"><h2>Neuer Mod</h2>
 <h3>1 · Quelle</h3>
 <div class="row" id="inbox"></div>
@@ -78,8 +84,10 @@ pre{white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,monos
 
 <div class="card"><h2>Einstellungen</h2><div class="row">
 <button id="ks"></button><button id="mi"></button></div>
-<div class="sub" style="margin-top:10px">Kill-Switch (experimentell, Standard AUS), solange SnowRunner läuft: <b>Nur Internet aus</b> entfernt nur die Standard-Route: kein Internet, aber Heimnetz und diese Oberfläche bleiben erreichbar. Nach dem Spiel wird die Route automatisch wieder eingetragen. (Die frühere Stufe „Netzwerk aus“ ist entfernt – die PS5 bekam danach keine IP-Adresse zurück.)
-Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div></div>
+<div class="sub" style="margin-top:10px">Kill-Switch (experimentell, Standard AUS), solange SnowRunner läuft: <b>Nur mod.io gesperrt</b> sperrt nur die Server-Adressen aus der Liste unten (Standard: api.mod.io, mod.io) – Internet, Heimnetz und alle anderen Payloads laufen normal weiter. <b>Nur Internet aus</b> entfernt nur die Standard-Route: kein Internet, aber Heimnetz und diese Oberfläche bleiben erreichbar. Nach dem Spiel wird die Route automatisch wieder eingetragen. (Die frühere Stufe „Netzwerk aus“ ist entfernt – die PS5 bekam danach keine IP-Adresse zurück.)
+Spiegeln: was nicht in der Garage ist, wird auch im Spiel gelöscht.</div>
+<h3>Hosts für „Nur mod.io gesperrt“ (kommagetrennt)</h3>
+<div class="row"><input type="text" id="bh" style="flex:1;min-width:200px;max-width:420px"><button id="bhs">Speichern</button></div></div>
 
 <div class="card"><h2>Letzter Spielstart</h2><div class="sub" style="margin-bottom:10px">Was beim Start von SnowRunner eingespielt wurde (<b>last-sync.txt</b>). „Ereignisse“ (<b>events.log</b>) zeigt Start, Spielende, Netzwerk-Schritte und ob der letzte Lauf abgebrochen wurde. Alles in <b>/data/SchneekettenMOD/</b>.</div><pre id="rep">lade…</pre><div class="row" style="margin-top:10px"><button id="ev">Ereignisse anzeigen</button><button id="dg">Diagnose anzeigen (Mod-Ordner des Spiels)</button></div><pre id="evt" style="display:none;margin-top:10px"></pre><pre id="dgt" style="display:none;margin-top:10px"></pre></div>
 
@@ -204,7 +212,7 @@ function render(){
   $('ver').textContent='v'+S.version;$('pill').className='pill'+(S.running?' on':'');
   $('pill').lastElementChild.textContent=S.running?'SnowRunner läuft':'Bereit';
   if(S.sync!==lastSync){lastSync=S.sync;fetch('/api/report').then(r=>r.text()).then(t=>{$('rep').textContent=t}).catch(()=>{});}
-  $('ks').textContent='Kill-Switch: '+['AUS','Nur Internet aus','Nur Internet aus'][S.killswitch||0];$('ks').className=S.killswitch?'sel':'';
+  $('ks').textContent='Kill-Switch: '+['AUS','Nur Internet aus','Nur Internet aus','Nur mod.io gesperrt'][S.killswitch||0];$('ks').className=S.killswitch?'sel':'';
   $('mi').textContent='Spiegeln: '+(S.mirror?'AN':'AUS');$('mi').className=S.mirror?'sel':'';
   const j=JSON.stringify(S);if(j===last)return;last=j;
   $('inbox').innerHTML=S.inbox.map((z,i)=>`<button class="${src&&src.inbox&&src.inbox.path===z.path?'sel':''}" onclick="pickInbox(${i})">📦 ${esc(z.name)} · ${hs(z.size)}</button>`).join('')+
@@ -243,7 +251,7 @@ function nav(e){
   if(best){best.focus();best.scrollIntoView({block:'nearest'});e.preventDefault()}
 }
 if(typeof document!=='undefined'&&$('mid')){
-$('ks').onclick=()=>post('/api/set?killswitch='+[2,0,0][S.killswitch||0]);
+$('ks').onclick=()=>post('/api/set?killswitch='+[3,0,0,2][S.killswitch||0]);
 $('mi').onclick=()=>post('/api/set?mirror='+(S.mirror?0:1));
 $('sync').onclick=()=>post('/api/sync');
 $('ev').onclick=async()=>{const e=$('evt');e.style.display='block';e.textContent='lade…';try{e.textContent=await(await fetch('/api/events')).text();e.scrollTop=e.scrollHeight}catch(x){e.textContent='Fehler: '+x.message}};
@@ -254,6 +262,39 @@ $('quit').onclick=async()=>{const b=$('quit');
   try{await fetch('/api/quit',{method:'POST'});}catch(e){}
   b.disabled=true;b.textContent='Beendet';$('pill').className='pill';$('pill').lastElementChild.textContent='beendet';
   say('SchneekettenMOD wurde beendet. Zum erneuten Start den Payload neu senden.');};
+
+/* ---- mod.io direkt (Browser -> api.mod.io), nur PS5-Mods ---- */
+const MIO='https://api.mod.io/v1';let mio={gid:null,off:0,more:false};
+const isPS5=m=>(m.platforms||[]).some(p=>/ps5|playstation ?5/i.test(p.platform||''))||(m.modfile&&(m.modfile.platforms||[]).some(p=>/ps5|playstation ?5/i.test(p.platform||'')));
+async function mioGet(path,q){const k=$('mkey').value.trim();if(!k)throw new Error('Bitte zuerst den mod.io API-Key eintragen.');
+  try{localStorage.setItem('mio_key',k)}catch(e){}
+  const r=await fetch(MIO+path+'?api_key='+encodeURIComponent(k)+(q||''));if(!r.ok){let m='';try{m=(await r.json()).error.message}catch(e){}throw new Error('mod.io: '+r.status+' '+m)}return r.json()}
+async function mioSearch(more){const out=$('mres');
+  try{if(!mio.gid){out.textContent='Suche SnowRunner …';const g=await mioGet('/games','&name_id=snowrunner');if(!g.data||!g.data.length)throw new Error('Spiel „snowrunner“ bei mod.io nicht gefunden.');mio.gid=g.data[0].id}
+    if(!more){mio.off=0;out.textContent='lade …'}
+    const q=$('mq').value.trim(),LIM=100;
+    const d=await mioGet('/games/'+mio.gid+'/mods','&_limit='+LIM+'&_offset='+mio.off+'&_sort=-downloads_total'+(q?'&_q='+encodeURIComponent(q):''));
+    mio.off+=d.data.length;mio.more=mio.off<d.result_total;
+    const list=d.data.filter(isPS5);
+    const html=list.map(m=>`<div class="mod"><div class="row"><div class="grow"><div class="n">${esc(m.name)}</div>
+<div class="m">ID ${m.id} · ${m.modfile?hs(m.modfile.filesize):''} · ${esc((m.submitted_by||{}).username||'')}</div>
+<div class="m">${esc((m.summary||'').slice(0,160))}</div><span class="tag t-ok">PS5-Dateien</span></div>
+<button class="pri" onclick="mioGrab(${m.id})">In die Garage</button></div></div>`).join('');
+    window.mioCache=Object.assign(window.mioCache||{},Object.fromEntries(list.map(m=>[m.id,m])));
+    out.innerHTML=(more?out.innerHTML:'')+(html||(more?'':'Keine PS5-Mods auf dieser Seite gefunden. „Mehr laden“ oder andere Suche versuchen.'));
+    $('mmore').style.display=mio.more?'':'none';
+  }catch(e){out.textContent='Fehler: '+e.message}}
+async function mioGrab(id){const m=(window.mioCache||{})[id];if(!m||!m.modfile||!m.modfile.download){say('Keine Download-Adresse.');return}
+  const url=m.modfile.download.binary_url,fn=m.modfile.filename||('mod'+id+'.zip');
+  try{say('Lade '+m.name+' ('+hs(m.modfile.filesize)+') …');const r=await fetch(url);if(!r.ok)throw new Error(r.status);
+    const b=await r.blob();await pickFiles([new File([b],fn)]);$('mid').value=String(id);$('mname').value=m.name.slice(0,60);
+    say('Geladen. Unten Preis prüfen und „In die Garage“ drücken.');$('mid').scrollIntoView({behavior:'smooth'});}
+  catch(e){window.open(url,'_blank');say('Direktdownload im Browser nicht möglich ('+e.message+'). Die ZIP wurde in einem neuen Tab geöffnet: speichern, dann unter „Neuer Mod“ per „Datei von diesem Gerät …“ wählen, Mod-ID '+id+'.');$('mid').value=String(id);$('mname').value=m.name.slice(0,60);}}
+try{$('mkey').value=localStorage.getItem('mio_key')||''}catch(e){}
+$('mgo').onclick=()=>mioSearch(false);$('mmore').onclick=()=>mioSearch(true);
+$('mq').onkeydown=e=>{if(e.key==='Enter')mioSearch(false)};
+fetch('/api/blockhosts').then(r=>r.text()).then(t=>{$('bh').value=t.trim().split(/\s+/).join(', ')}).catch(()=>{});
+$('bhs').onclick=()=>post('/api/set?blockhosts='+encodeURIComponent($('bh').value));
 $('go').onclick=add;$('file').onchange=e=>pickFiles([...e.target.files]);
 document.addEventListener('keydown',nav);
 document.addEventListener('dragover',e=>e.preventDefault());
