@@ -41,6 +41,7 @@ input[type=text]{font:inherit;color:var(--txt);background:#081229;border:1px sol
 ol{margin:0;padding-left:20px;color:var(--dim);font-size:14px}
 .beta{font-size:11px;letter-spacing:2px;font-weight:700;color:#ffb347;border:1px solid #7a5520;border-radius:6px;padding:2px 7px;vertical-align:middle}
 pre{white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,monospace;color:var(--dim);background:#081229;border:1px solid var(--line);border-radius:10px;padding:12px;max-height:340px;overflow:auto;margin:0}
+.logo{width:112px;height:63px;object-fit:cover;border-radius:8px;background:#0003;flex:none}.logo:not([src]){display:none}@media(max-width:480px){.logo{width:84px;height:47px}}
 </style></head><body><main>
 <header>
 <svg viewBox="0 0 100 100" aria-hidden="true">
@@ -220,14 +221,14 @@ function render(){
     `<button class="${src&&src.files?'sel':''}" onclick="$('file').click()">Datei von diesem Gerät …</button>`+
     (S.inbox.length?'':'<span class="sub">Kein ZIP auf dem USB-Stick oder in /data/SchneekettenMOD/inbox gefunden.</span>');
   if(!S.mods.length){$('mods').textContent='Noch leer. Oben einen Mod hinzufügen.';return;}
-  $('mods').innerHTML=S.mods.map(m=>`<div class="mod"><div class="row"><div class="grow"><div class="n">${esc(m.name)}</div>
+  $('mods').innerHTML=S.mods.map(m=>`<div class="mod"><div class="row"><img class="logo" data-mid="${m.id}" alt=""><div class="grow"><div class="n">${esc(m.name)}</div>
 <div class="m">ID ${m.id} · ${hs(m.size)} · ${m.files.map(esc).join(', ')}</div>
 ${m.ps5?'<span class="tag t-ok">PS5-Texturen</span>':'<span class="tag t-bad">ohne PS5-Texturen</span>'}
 ${m.installed?'<span class="tag t-ok">zuletzt eingespielt</span>':S.running?'<span class="tag t-warn">noch nicht installiert</span>':'<span class="tag t-dim">wird beim Spielstart eingespielt</span>'}
 ${m.source?`<span class="tag t-ice">${priceLabel(m.price)}</span>`:'<span class="tag t-dim">nur im Spiel</span>'}</div>
 ${m.source?`<button onclick="togglePrice('${m.id}','${m.price}')">Preis</button>`:''}<button class="del" onclick="del('${m.id}',this)">Löschen</button></div>
 ${open===m.id?`<div id="p_${m.id}" style="margin-top:12px"></div>`:''}</div>`).join('');
-  if(open)redraw(open);
+  if(open)redraw(open);fillLogos();
 }
 async function load(force){try{S=await(await fetch('/api/state')).json();if(force)last='';render();checkUpdate();}
   catch(e){$('pill').className='pill';$('pill').lastElementChild.textContent='keine Verbindung';}}
@@ -265,6 +266,17 @@ $('quit').onclick=async()=>{const b=$('quit');
   b.disabled=true;b.textContent='Beendet';$('pill').className='pill';$('pill').lastElementChild.textContent='beendet';
   say('SchneekettenMOD wurde beendet. Zum erneuten Start den Payload neu senden.');};
 
+/* Bilder der Garage-Mods: per Mod-ID bei mod.io nachschlagen (braucht API-Key), Ergebnis im Browser merken */
+let logoQ=Promise.resolve();
+function logoCache(){try{return JSON.parse(localStorage.getItem('mio_logos')||'{}')}catch(e){return{}}}
+function fillLogos(){const c=logoCache();
+  for(const im of document.querySelectorAll('img.logo[data-mid]')){const id=im.dataset.mid;if(im.getAttribute('src'))continue;
+    if(c[id]){im.src=c[id];continue}if(c[id]===0||!$('mkey').value.trim())continue;
+    logoQ=logoQ.then(async()=>{try{
+      if(!mio.gid){const g=await mioGet('/games','&name_id=snowrunner');if(g.data&&g.data.length)mio.gid=g.data[0].id}
+      const m=await mioGet('/games/'+mio.gid+'/mods/'+id,'');const u=m.logo&&m.logo.thumb_320x180;
+      const cc=logoCache();cc[id]=u||0;try{localStorage.setItem('mio_logos',JSON.stringify(cc))}catch(e){}
+      if(u)im.src=u;}catch(e){}});}}
 /* ---- mod.io direkt (Browser -> api.mod.io), nur PS5-Mods ---- */
 const MIO='https://api.mod.io/v1';let mio={gid:null,off:0,more:false};
 const isPS5=m=>(m.platforms||[]).some(p=>/ps5|playstation ?5/i.test(p.platform||''))||(m.modfile&&(m.modfile.platforms||[]).some(p=>/ps5|playstation ?5/i.test(p.platform||'')));
@@ -278,7 +290,7 @@ async function mioSearch(more){const out=$('mres');
     const d=await mioGet('/games/'+mio.gid+'/mods','&_limit='+LIM+'&_offset='+mio.off+'&_sort=-downloads_total'+(q?'&_q='+encodeURIComponent(q):''));
     mio.off+=d.data.length;mio.more=mio.off<d.result_total;
     const list=d.data.filter(isPS5);
-    const html=list.map(m=>`<div class="mod"><div class="row"><div class="grow"><div class="n">${esc(m.name)}</div>
+    const html=list.map(m=>`<div class="mod"><div class="row">${m.logo&&m.logo.thumb_320x180?`<img class="logo" loading="lazy" src="${esc(m.logo.thumb_320x180)}" alt="">`:''}<div class="grow"><div class="n">${esc(m.name)}</div>
 <div class="m">ID ${m.id} · ${m.modfile?hs(m.modfile.filesize):''} · ${esc((m.submitted_by||{}).username||'')}</div>
 <div class="m">${esc((m.summary||'').slice(0,160))}</div><span class="tag t-ok">PS5-Dateien</span></div>
 <button class="pri" onclick="mioGrab(${m.id})">In die Garage</button></div></div>`).join('');
@@ -293,6 +305,7 @@ async function mioGrab(id){const m=(window.mioCache||{})[id];if(!m||!m.modfile||
     say('Geladen. Unten Preis prüfen und „In die Garage“ drücken.');$('mid').scrollIntoView({behavior:'smooth'});}
   catch(e){window.open(url,'_blank');say('Direktdownload im Browser nicht möglich ('+e.message+'). Die ZIP wurde in einem neuen Tab geöffnet: speichern, dann unter „Neuer Mod“ per „Datei von diesem Gerät …“ wählen, Mod-ID '+id+'.');$('mid').value=String(id);$('mname').value=m.name.slice(0,60);}}
 try{$('mkey').value=localStorage.getItem('mio_key')||''}catch(e){}
+$('mkey').onchange=()=>{try{localStorage.setItem('mio_key',$('mkey').value.trim())}catch(e){}fillLogos()};
 $('mgo').onclick=()=>mioSearch(false);$('mmore').onclick=()=>mioSearch(true);
 $('mq').onkeydown=e=>{if(e.key==='Enter')mioSearch(false)};
 fetch('/api/blockhosts').then(r=>r.text()).then(t=>{$('bh').value=t.trim().split(/\s+/).join(', ')}).catch(()=>{});
