@@ -16,7 +16,7 @@
  *   mods/<ID>/       Garage: *.pak, name.txt, price.txt
  *   title.txt        andere Title-ID (Standard: PPSA04930)
  *   killswitch       Datei vorhanden = aktiv: "1" Schnittstellen aus, "2" nur Standard-Route weg, "3" nur bestimmte Hosts sperren (gezielt, empfohlen)
- *   blockhosts.txt   Hostnamen (je Zeile) fuer Modus "3"; Standard: api.mod.io, mod.io
+ *   blockhosts.txt   Hostnamen (je Zeile) fuer Modus "3"; fest eingebaut: mod.io + PS5-Update-Blocklist; hier nur Zusaetze
  *   events.log       Ereignisprotokoll (Start/Spielende/Netzwerk/Signale/Abbruch-Erkennung)
  *   alive.txt        Lebenszeichen alle 10 s bzw. "sauber ..." nach regulaerem Ende
  *   mirror           vorhanden = im Spiel löschen, was nicht in der Garage ist
@@ -849,7 +849,7 @@ static int g_mode;   /* 1 = Schnittstellen abschalten, 2 = nur Standard-Route en
 /* Modus 3: Gezielte Sperre. Fuer die Ziel-IPs bestimmter Hosts (Standard: mod.io) wird eine
  * Reject-Host-Route auf Loopback eingetragen. Alles andere (Heimnetz, Internet, andere
  * Payloads, PSN) bleibt unberuehrt - es werden weder Schnittstellen noch die Standard-Route angefasst. */
-#define MAX_BLOCK 96
+#define MAX_BLOCK 256
 static struct in_addr g_blocked[MAX_BLOCK];
 static int g_nblocked;
 
@@ -875,32 +875,97 @@ static int host_route(int type, struct in_addr ip) {
   return (rc == (ssize_t)sizeof m || (type == RTM_ADD && err == EEXIST) || (type == RTM_DELETE && err == ESRCH)) ? 0 : -(err ? err : 1);
 }
 
+static const char *const g_builtin_hosts[] = {
+  "api.mod.io", "mod.io",
+  /* PS5-Update-Blocklist (Firmware-Updates); bewusst keine Wildcards auf playstation.net/.com */
+  "update.playstation.net",
+  "update.net.playstation.net",
+  "oss.dl.playstation.net",
+  "dau01.ps5.update.playstation.net",
+  "dbr01.ps5.update.playstation.net",
+  "dcn01.ps5.update.playstation.net",
+  "deu01.ps5.update.playstation.net",
+  "dhk01.ps5.update.playstation.net",
+  "djp01.ps5.update.playstation.net",
+  "dkr01.ps5.update.playstation.net",
+  "dmx01.ps5.update.playstation.net",
+  "dru01.ps5.update.playstation.net",
+  "dsa01.ps5.update.playstation.net",
+  "dtw01.ps5.update.playstation.net",
+  "duk01.ps5.update.playstation.net",
+  "dus01.ps5.update.playstation.net",
+  "fau01.ps5.update.playstation.net",
+  "fbr01.ps5.update.playstation.net",
+  "fcn01.ps5.update.playstation.net",
+  "feu01.ps5.update.playstation.net",
+  "fhk01.ps5.update.playstation.net",
+  "fjp01.ps5.update.playstation.net",
+  "fkr01.ps5.update.playstation.net",
+  "fmx01.ps5.update.playstation.net",
+  "fru01.ps5.update.playstation.net",
+  "fsa01.ps5.update.playstation.net",
+  "ftw01.ps5.update.playstation.net",
+  "fuk01.ps5.update.playstation.net",
+  "fus01.ps5.update.playstation.net",
+  "hau01.ps5.update.playstation.net",
+  "hbr01.ps5.update.playstation.net",
+  "hcn01.ps5.update.playstation.net",
+  "heu01.ps5.update.playstation.net",
+  "hhk01.ps5.update.playstation.net",
+  "hjp01.ps5.update.playstation.net",
+  "hkr01.ps5.update.playstation.net",
+  "hmx01.ps5.update.playstation.net",
+  "hru01.ps5.update.playstation.net",
+  "hsa01.ps5.update.playstation.net",
+  "htw01.ps5.update.playstation.net",
+  "huk01.ps5.update.playstation.net",
+  "hus01.ps5.update.playstation.net",
+  "gs2.ww.prod.dl.playstation.net",
+  "gs2.ww.prod.dl.playstation.net.edgesuite.net",
+  "gst.prod.dl.playstation.net",
+  "gst.prod.dl.playstation.net.edgesuite.net",
+  "sgst.prod.dl.playstation.net",
+  "sgst.prod.dl.playstation.net.edgesuite.net",
+  "gs.ww.np.dl.playstation.net",
+  "gs.ww.np.dl.playstation.net.edgesuite.net",
+  "b0.ww.np.dl.playstation.net",
+  "b0.ww.np.dl.playstation.net.edgesuite.net",
+  "a01.cdn.update.playstation.org.edgesuite.net",
+  "al02.cdn.update.playstation.net",
+  "psn-rsc.prod.dl.playstation.net",
+  "apollo.dl.playstation.net",
+  "apollo2.dl.playstation.net",
+  "fswitch.dl.playstation.net",
+  "crepo.ww.dl.playstation.net",
+  NULL
+};
+
 /* Hostliste: blockhosts.txt (je Zeile ein Name), sonst Standard */
 static int load_blockhosts(char hosts[][96], int max) {
   char p[400];
   int n = 0;
-  snprintf(p, sizeof p, "%s/blockhosts.txt", g_base);
+  for (int i = 0; g_builtin_hosts[i] && n < max; i++) snprintf(hosts[n++], 96, "%s", g_builtin_hosts[i]);
+  snprintf(p, sizeof p, "%s/blockhosts.txt", g_base);   /* zusaetzliche Hosts; Filterlisten-Schreibweise ||host^ ist erlaubt */
   FILE *f = fopen(p, "r");
   if (f) {
     char line[160];
     while (n < max && fgets(line, sizeof line, f)) {
       char *a = line;
-      while (*a == ' ' || *a == '\t') a++;
+      while (*a == ' ' || *a == '\t' || *a == '|') a++;
       size_t l = strlen(a);
-      while (l && (a[l - 1] == '\n' || a[l - 1] == '\r' || a[l - 1] == ' ')) a[--l] = 0;
+      while (l && (a[l - 1] == '\n' || a[l - 1] == '\r' || a[l - 1] == ' ' || a[l - 1] == '^')) a[--l] = 0;
       if (!l || a[0] == '#' || l >= 96) continue;
       snprintf(hosts[n++], 96, "%s", a);
     }
     fclose(f);
   }
-  if (!n) { snprintf(hosts[0], 96, "api.mod.io"); snprintf(hosts[1], 96, "mod.io"); n = 2; }
   return n;
 }
 
 /* Hosts neu aufloesen und neue IPs sperren (CDN-Adressen wechseln). Rueckgabe: Anzahl neu gesperrter IPs. */
 static int block_refresh(void) {
-  char hosts[16][96];
-  int nh = load_blockhosts(hosts, 16), added = 0;
+  static char hosts[128][96];
+  int nh = load_blockhosts(hosts, 128), added = 0;
   for (int h = 0; h < nh; h++) {
     struct addrinfo hints, *res = NULL, *a;
     memset(&hints, 0, sizeof hints);
@@ -956,7 +1021,7 @@ static void net_down(int mode) {
     block_refresh();
     if (!g_nblocked) { notify("Gezielte Sperre: kein Host konnte gesperrt werden (siehe Ereignisse)"); return; }
     g_mode = 3;
-    notify("Gezielte Sperre aktiv: nur mod.io-Hosts gesperrt (%d IPs), alles andere bleibt online", g_nblocked);
+    notify("Gezielte Sperre aktiv: mod.io + Update-Server gesperrt (%d IPs), alles andere bleibt online", g_nblocked);
     return;
   }
   if (mode == 2) {                         /* Route-Modus: Schnittstellen bleiben an, nur die Standard-Route faellt weg */
@@ -1376,7 +1441,7 @@ static void handle(int fd) {
     FILE *hf = fopen(hp, "rb");
     size_t hn = hf ? fread(hb, 1, sizeof hb - 1, hf) : 0;
     if (hf) fclose(hf);
-    if (!hn) { snprintf(hb, sizeof hb, "api.mod.io\nmod.io\n"); hn = strlen(hb); }
+    
     reply(fd, 200, "text/plain; charset=utf-8", hb, hn);
     return;
   }
@@ -1605,7 +1670,7 @@ int main(void) {
     }
     running = now;
     pthread_mutex_unlock(&g_lock);
-    if (running && g_mode == 3 && time(NULL) - last_block >= 60) { pthread_mutex_lock(&g_lock); block_refresh(); pthread_mutex_unlock(&g_lock); last_block = time(NULL); }
+    if (running && g_mode == 3 && time(NULL) - last_block >= 300) { pthread_mutex_lock(&g_lock); block_refresh(); pthread_mutex_unlock(&g_lock); last_block = time(NULL); }
     if (running && time(NULL) - last_dump >= 20) { dump_tree(); last_dump = time(NULL); }
     if (getenv("SCHNEEKETTENMOD_ONCE")) break;
     for (int i = 0; i < 20 && !g_quit; i++) usleep(100000);
