@@ -940,7 +940,7 @@ static const char *const g_update_hosts[] = {
   "crepo.ww.dl.playstation.net",
   NULL
 };
-static const char *const g_modio_hosts[] = { "api.mod.io", "mod.io", "image.modcdn.io", "thumb.modcdn.io", "binary.modcdn.io", "assets.modcdn.io", NULL };
+static const char *const g_modio_hosts[] = { "g-306.modapi.io", "api.mod.io", "mod.io", "modapi.io", "image.modcdn.io", "thumb.modcdn.io", "binary.modcdn.io", "assets.modcdn.io", NULL };
 
 /* Hostliste: blockhosts.txt (je Zeile ein Name), sonst Standard */
 static int load_blockhosts(const char *const *builtin, int extras, char hosts[][96], int max) {
