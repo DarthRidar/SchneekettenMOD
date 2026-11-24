@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">System-Widget</string>
+    <string name="widget_desc">Temperaturen und Auslastung (transparent, weiße Schrift)</string>
+    <string name="notif_title">System-Widget aktiv</string>
+    <string name="notif_text">Aktualisiert das Widget live</string>
+</resources>
