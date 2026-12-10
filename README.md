@@ -6,6 +6,11 @@ Offline-Mod-Garage für **SnowRunner** auf einer gejailbreakten **PS5** (PPSA049
 Ein Hintergrunddienst (Payload für das [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk))
 mit eingebauter Weboberfläche auf Port **9478**.
 
+- **Port:** 9478 (Weboberfläche)
+- **Firmware:** getestet auf 13.60
+- **Updates:** in Payload Manager NG `https://github.com/DarthRidar/SchneekettenMOD` als Quelle hinzufügen –
+  jede neue Version erscheint als Release (Latest) und wird dort als Update angeboten.
+
 ![Logo](tile/icon0.png)
 
 ## Was es macht
@@ -47,15 +52,13 @@ Mod-ZIPs lassen sich direkt vom Telefon hochladen.
 Der Workflow `.github/workflows/build.yml` baut bei jedem Push die `.elf` und die `.apk`;
 sie liegen dann im **Actions**-Tab unter dem letzten Lauf → *Artifacts*.
 
-Ein **Release mit allen Dateien zum bequemen Download** entsteht bei einem Versions-Tag:
-
-```sh
-git tag v0.8.0
-git push --tags
-```
+Ein **Release mit allen Dateien** entsteht automatisch, sobald ein Push auf `main` eine neue
+Version in der Datei `VERSION` enthält (Tag `vX.Y.Z` wird dabei selbst erstellt). Das Release
+wird als *Latest* markiert und nicht als Pre-Release – nur so bietet Payload Manager NG es als
+Update an. Neue Version veröffentlichen = `VERSION` erhöhen und pushen.
 
 Das Release enthält dann:
-- `SchneekettenMOD_v0.8.0.elf` – die PS5-Payload (in der CI mit dem ps5-payload-sdk gebaut)
+- `SchneekettenMOD_vX.Y.Z.elf` + `.elf.json` – die PS5-Payload (in der CI mit dem ps5-payload-sdk gebaut)
 - `SchneekettenMOD.apk` – die Android-App
 - `SchneekettenMOD_PS5.pkg` – die Medien-Tab-Kachel (in der CI aus `tile/param.json`
   und `tile/icon0.png` mit dem Paketbauer von kvnhrt/ps5-browser-app erzeugt)

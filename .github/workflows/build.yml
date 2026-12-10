@@ -1,12 +1,13 @@
 name: Build
 
 # Nach jedem Push liegen die gebauten Dateien im Actions-Tab unter dem letzten
-# Lauf -> Artifacts. Ein Tag v* (z. B. "git tag v0.8.0 && git push --tags")
-# erstellt zusaetzlich ein Release mit .elf, .apk und (falls vorhanden) .pkg.
+# Lauf -> Artifacts. Gibt es zur Version in der Datei VERSION noch kein Release,
+# wird automatisch Tag + Release vX.Y.Z mit .elf, .elf.json, .apk und .pkg erstellt
+# und als "Latest" markiert - so findet Payload Manager NG das Update (es liest nur
+# das neueste Release, keine Pre-Releases). Neue Version = VERSION erhoehen und pushen.
 on:
   push:
     branches: [main, master]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -101,32 +102,52 @@ jobs:
           name: pkg
           path: out/SchneekettenMOD_PS5.pkg
 
-  # ------------------------------------------------------------ Release (nur bei Tag v*)
+  # ------------------------------------------------------------ Release (neue Version in VERSION)
   release:
     needs: [elf, apk, pkg]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
+      - name: Pruefen, ob es das Release schon gibt
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=v$(cat VERSION)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG existiert bereits - nichts zu tun"; echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Gebaute Dateien holen
+        if: steps.rel.outputs.new == 'true'
         uses: actions/download-artifact@v4
         with:
           path: dist
 
       - name: Dateien sammeln
+        if: steps.rel.outputs.new == 'true'
         run: |
           mkdir -p release
           cp dist/elf/SchneekettenMOD_v*.elf release/ || true
+          for e in release/SchneekettenMOD_v*.elf; do b=$(basename "$e"); python3 mkjson.py "$e" "$b"; mv "$b.json" release/; done
           cp dist/apk/SchneekettenMOD.apk release/ || true
           cp dist/pkg/SchneekettenMOD_PS5.pkg release/ || true
           ls -l release
 
       - name: Release erstellen
+        if: steps.rel.outputs.new == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          name: ${{ github.ref_name }} (Beta)
-          prerelease: true
+          tag_name: ${{ steps.rel.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.rel.outputs.tag }} (Beta)
+          prerelease: false        # Pre-Releases sieht Payload Manager NG nicht
+          make_latest: true
           files: release/*
           generate_release_notes: true
           body: |
